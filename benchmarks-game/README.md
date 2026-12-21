@@ -41,19 +41,19 @@ runs. Every program runs twice per language: on all cores, and on one
 
 | Program | Input | Beamtalk | Beamtalk 1 core | Erlang | Erlang 1 core | Beamtalk / Erlang | Beamtalk / Erlang, 1 core | Beamtalk speed-up | Erlang speed-up |
 |---|---|---|---|---|---|---|---|---|---|
-| binary-trees | 20 | 1.00s | 9.38s | 0.45s | 4.01s | 2.2x | 2.3x | 9.4x | 9.0x |
-| fannkuch-redux | 11 | 2.78s | 44.46s | 0.56s | 6.16s | 5.0x | 7.2x | 16.0x | 11.0x |
-| fasta | 1,000,000 | 1.95s | 3.09s | 0.91s | 2.01s | 2.2x | 1.5x | 1.6x | 2.2x |
-| k-nucleotide | 250,000 | 1.69s | 3.25s | 0.26s | 0.62s | 6.6x | 5.2x | 1.9x | 2.4x |
-| mandelbrot | 2,000 | 0.33s | 5.08s | 0.15s | 1.50s | 2.3x | 3.4x | 15.3x | 10.2x |
-| n-body | 1,000,000 | 9.32s | 11.36s | 0.57s | 0.65s | 16.4x | 17.5x | 1.2x | 1.1x |
-| pidigits | 10,000 | 1.35s | 1.49s | 1.26s | 1.74s | 1.1x | 0.9x | 1.1x | 1.4x |
-| regex-redux | 500,000 | 0.86s | 1.57s | 0.48s | 1.16s | 1.8x | 1.4x | 1.8x | 2.4x |
-| reverse-complement | 250,000 | 0.59s | 0.85s | 0.16s | 0.25s | 3.8x | 3.4x | 1.4x | 1.6x |
-| spectral-norm | 2,000 | 5.70s | 7.84s | 1.72s | 2.37s | 3.3x | 3.3x | 1.4x | 1.4x |
+| binary-trees | 20 | 0.99s | 9.29s | 0.44s | 4.12s | 2.3x | 2.3x | 9.4x | 9.4x |
+| fannkuch-redux | 11 | 2.77s | 44.21s | 0.58s | 6.17s | 4.8x | 7.2x | 16.0x | 10.7x |
+| fasta | 1,000,000 | 1.54s | 2.44s | 0.92s | 2.02s | 1.7x | 1.2x | 1.6x | 2.2x |
+| k-nucleotide | 250,000 | 1.71s | 3.27s | 0.26s | 0.62s | 6.5x | 5.2x | 1.9x | 2.4x |
+| mandelbrot | 2,000 | 0.34s | 5.04s | 0.14s | 1.50s | 2.4x | 3.4x | 14.8x | 10.4x |
+| n-body | 1,000,000 | 4.14s | 5.21s | 0.57s | 0.65s | 7.2x | 8.0x | 1.3x | 1.1x |
+| pidigits | 10,000 | 1.38s | 1.50s | 1.71s | 1.75s | 0.8x | 0.9x | 1.1x | 1.0x |
+| regex-redux | 500,000 | 0.86s | 1.59s | 0.51s | 1.16s | 1.7x | 1.4x | 1.8x | 2.3x |
+| reverse-complement | 250,000 | 0.59s | 0.84s | 0.16s | 0.25s | 3.8x | 3.4x | 1.4x | 1.6x |
+| spectral-norm | 2,000 | 5.74s | 8.16s | 1.71s | 2.34s | 3.3x | 3.5x | 1.4x | 1.4x |
 
 "Speed-up" is the one-core time over the all-cores time. The sequential programs
-(fasta, n-body, pidigits, spectral-norm) still gain 1.1-2.2x from more
+(fasta, n-body, pidigits, spectral-norm) still gain 1.0-2.2x from more
 schedulers, because garbage collection, I/O and the VM's own housekeeping then
 run beside the program instead of taking turns with it. A single run of these
 small Erlang times moves by tens of percent, so read the ratios as rough.
@@ -64,10 +64,10 @@ For k-nucleotide, regex-redux and reverse-complement the input is the N of
 **These are not the Game's input sizes.** Those are 21 (binary-trees), 12
 (fannkuch-redux), 25,000,000 (fasta, k-nucleotide, reverse-complement), 16,000
 (mandelbrot), 50,000,000 (n-body), 10,000 (pidigits, the one size that is the
-same), 5,000,000 (regex-redux) and 5,500 (spectral-norm). At the Game's sizes the
-ports that are 10–20x slower than Erlang would run for tens of minutes to hours, so
-the table uses sizes that finish in 2–20 s. `bench/bench.py --scale game` runs the
-Game's own sizes.
+same), 5,000,000 (regex-redux) and 5,500 (spectral-norm). The table uses smaller
+sizes so that a full run, with every program timed on all cores and on one, stays
+short: each Beamtalk program here takes under 6 s on all cores and at most 44 s on
+one (fannkuch-redux). `bench/bench.py --scale game` runs the Game's own sizes.
 
 Reading the ratios:
 
@@ -110,10 +110,10 @@ fannkuch-redux (7.2x on one core) is dominated by `take:` / `drop:` on lists
 (`lists:sublist/2`, 17%) and the list dispatch of hot spot 2; the Game's Erlang
 program flips with pattern matching on the first twelve list elements and an
 unrolled `flip/2`, which the Beamtalk port has no equivalent of.
-Spectral-norm (2.0x on the earlier machine, 3.3x here), regex-redux (1.4x on one
-core; 62% of it is the native `re` module) and pidigits (0.9x on one core, so
-faster than the Game's Erlang program; not investigated) were within 3x at the
-time and were not profiled.
+n-body (8.0x on one core) and spectral-norm (3.5x on one core) have not been
+profiled with the current toolchain. Regex-redux (1.4x on one core;
+62% of it is the native `re` module) and pidigits (0.9x on one core, so faster than
+the Game's Erlang program) are within 3x and were not profiled.
 
 ## Gotchas found while porting
 
