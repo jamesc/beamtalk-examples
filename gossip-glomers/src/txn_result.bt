@@ -1,0 +1,23 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// TxnResult — a transaction run on one node: its completed operations (for
+/// the client), and its stamp and writes (for the other nodes).
+///
+/// ## Examples
+/// ```beamtalk
+/// r := TxnResult ops: #(#("w", 1, 5)) stamp: 101 writes: #(#(1, 5))
+/// r stamp                // => 101
+/// r isReadOnly           // => false
+/// (TxnResult ops: #() stamp: 1 writes: #()) isReadOnly   // => true
+/// ```
+Value subclass: TxnResult
+  /// The operations, with each read's value filled in.
+  field: ops :: List(JsonValue)
+  /// The transaction's place in the order of all writes.
+  field: stamp :: Integer
+  /// The writes, as `[key, value]` pairs in the order made.
+  field: writes :: List(JsonValue)
+
+  /// True if the transaction wrote nothing (nothing to send on).
+  isReadOnly -> Boolean => self.writes isEmpty

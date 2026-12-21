@@ -1,0 +1,77 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+// BUnit tests for challenge 6, transactions. Where a node sends to another
+// node, the test reads that from the node's output and plays the other node.
+
+TestCase subclass: TransactionsTest
+
+  /// A transactions node `n0`, of `n0` and `n1`, past `init`.
+  node: out =>
+    node := Transactions setUp: (MaelstromNode writingTo: out)
+    node receive: (Cluster init: "n0" of: #("n0", "n1"))
+    out await: 1
+    node
+
+  line: index of: out =>
+    (MaelstromMessage parse: ((out await: index) at: index)) unwrap
+
+  txn: ops id: id to: node =>
+    node
+      receive: (Cluster from: "c1" to: "n0" body: #{"type" => "txn", "msg_id" => id, "txn" => ops})
+
+  testATransactionSeesItsOwnWrites =>
+    store := TxnStore spawn
+    result := store run: #(#("r", 1, nil), #("w", 1, 5), #("r", 1, nil)) at: 0
+    self assert: result ops equals: #(#("r", 1, nil), #("w", 1, 5), #("r", 1, 5))
+    self assert: result writes equals: #(#(1, 5))
+
+  testTheLatestStampWinsWhateverTheOrder =>
+    store := TxnStore spawn
+    store apply: #(#(1, 50)) stamp: 500
+    store apply: #(#(1, 30)) stamp: 300
+    self assert: (store valueAt: 1) equals: 50
+
+  testATransactionIsStampedAfterWhatItSaw =>
+    store := TxnStore spawn
+    store apply: #(#(1, 50)) stamp: 501
+    // The clock moved to 5, so the next local transaction is 6, at site 0.
+    self assert: (store run: #(#("r", 1, nil)) at: 0) stamp equals: 600
+
+  testOnlyATransactionsLastWriteToAKeyLasts =>
+    first := TxnStore spawn
+    result := first run: #(#("w", 1, 1), #("w", 1, 2)) at: 0
+    second := TxnStore spawn
+    second apply: result writes stamp: result stamp
+    self assert: (second valueAt: 1) equals: 2
+
+  testATransactionIsAnsweredThenSentOn =>
+    out := LineBuffer spawn
+    node := self node: out
+    self txn: #(#("w", 3, 9), #("r", 4, nil)) id: 1 to: node
+    answer := self line: 2 of: out
+    self assert: answer type equals: "txn_ok"
+    self assert: (answer at: "txn") equals: #(#("w", 3, 9), #("r", 4, nil))
+    sent := self line: 3 of: out
+    self assert: sent dest equals: "n1"
+    self assert: sent type equals: "replicate"
+    self assert: (sent at: "writes") equals: #(#(3, 9))
+    self assert: (sent integerAt: "stamp") equals: 100
+    // Acknowledge it, so the node stops sending it.
+    node receive: (Cluster
+      from: "n1"
+      to: "n0"
+      body: #{"type" => "replicate_ok", "in_reply_to" => sent msgId}
+    )
+
+  testAReplicatedWriteIsRead =>
+    out := LineBuffer spawn
+    node := self node: out
+    node receive: (Cluster
+      from: "n1"
+      to: "n0"
+      body: #{"type" => "replicate", "msg_id" => 1, "stamp" => 101, "writes" => #(#(3, 7))}
+    )
+    self assert: (self line: 2 of: out) type equals: "replicate_ok"
+    self txn: #(#("r", 3, nil)) id: 2 to: node
+    self assert: ((self line: 3 of: out) at: "txn") equals: #(#("r", 3, 7))

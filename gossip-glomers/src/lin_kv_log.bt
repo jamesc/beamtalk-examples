@@ -11,6 +11,12 @@
 /// yet written ends the poll there, so a poll never skips one. A commit
 /// raises `committed-<key>` with a compare-and-set, never lowering it.
 ///
+/// A known limitation: an offset taken and never written stalls every
+/// later poll of its key. That happens if a compare-and-set times out after
+/// taking it, or if the handler dies between taking it and writing it.
+/// Maelstrom's `kafka` workload causes neither. A fix would write a
+/// tombstone there, and have polls skip tombstones.
+///
 /// Every step is an RPC to `lin-kv`, and a poll costs one per message: this
 /// is the simple, slow way. `OwnedLog` (5c) is the fast one.
 ///
@@ -45,9 +51,9 @@ Value subclass: LinKvLog
 
   /// The next offset of `key`, taken for this caller alone. A
   /// compare-and-set that loses to another node's tries again. Any other
-  /// failure raises, and the handler answers the client with an error. A
-  /// timeout is one: the compare-and-set may have taken the offset, and
-  /// taking another would leave a gap where every poll of the key stops.
+  /// failure, a timeout included, raises, and the handler answers the
+  /// client with an error. A timeout may still have taken the offset (see
+  /// the limitation above); raising only stops taking more of them.
   takeOffsetOf: key :: String -> Integer =>
     counter := LinKvLog nextKey: key
     current := JsonShape integer: ((self.store read: counter ifAbsent: 0) unwrap)

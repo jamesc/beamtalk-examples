@@ -117,3 +117,14 @@ TestCase subclass: KafkaLogTest
   testAnUnknownBackendIsRefused =>
     node := MaelstromNode writingTo: LineBuffer spawn
     self assert: (Result tryDo: [KafkaLog backend: "linkv" for: node]) isError
+
+  testLinKvAnswersAnErrorWhenTakingAnOffsetFails =>
+    out := LineBuffer spawn
+    node := self node: "n0" of: #("n0", "n1") backend: "lin-kv" out: out
+    self client: #{"type" => "send", "msg_id" => 1, "key" => "k", "msg" => 7} to: node
+    self answer: (self line: 2 of: out) to: node with: #{"type" => "read_ok", "value" => 3}
+    // Not a lost race: no second try, and the client gets an error.
+    self answer: (self line: 3 of: out) to: node with: (RpcError crash: "down") asBody
+    answer := self line: 4 of: out
+    self assert: answer dest equals: "c1"
+    self assert: answer type equals: "error"

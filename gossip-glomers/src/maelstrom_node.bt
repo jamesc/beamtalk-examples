@@ -65,12 +65,10 @@ Server subclass: MaelstromNode
   /// it ends.
   ///
   /// A process of its own reads the lines, and the caller (a program's
-  /// `main:`) waits on the node until the input ends. Two things that hang
-  /// shape the I/O. While a process waits in `Console readLine`, a
-  /// `Console printLine:` from any other process waits too, so the node
-  /// writes standard output through a file handle on `/dev/stdout`. And
-  /// while a process waits reading `/dev/stdin` as a file, loading a class
-  /// waits too (so does raising an error), so the reader uses `Console`.
+  /// `main:`) waits on the node until the input ends. While a process waits
+  /// reading `/dev/stdin` as a file, loading a class waits too, and so does
+  /// raising an error (BT-6643), so the reader uses `Console readLine`. The
+  /// node writes standard output through a file handle on `/dev/stdout`.
   class serve: node :: MaelstromNode -> Nil =>
     [MaelstromNode read: node] fork
     (node withTimeout: #infinity) awaitEndOfInput

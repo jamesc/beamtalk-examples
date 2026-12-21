@@ -1,0 +1,63 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// Transactions — challenge 6: transactions over key-value registers,
+/// totally available, read uncommitted (6a, 6b) and read committed (6c).
+///
+/// A node runs each `txn` on its own `TxnStore` and answers at once, so it
+/// stays available through any partition. Then it sends the transaction's
+/// writes and stamp to every other node as one `replicate` message, and
+/// sends it again until that node acknowledges it. A node applies a
+/// `replicate` whole, inside its store, keeping each key's latest write.
+/// Sending one twice does no harm.
+///
+/// ```bash
+/// ./run txn-c       # also txn-a, txn-b
+/// ```
+///
+/// ## Examples
+/// ```beamtalk
+/// Transactions replicateBody: (TxnResult ops: #() stamp: 7 writes: #(#(1, 2)))
+/// // => #{"type" => "replicate", "stamp" => 7, "writes" => #(#(1, 2))}
+/// ```
+Object subclass: Transactions
+
+  /// The entry point: a node on standard input and output.
+  class main: _args :: List(String) -> Nil =>
+    MaelstromNode serve: (self setUp: MaelstromNode spawn)
+
+  /// How long to wait for a node to acknowledge a `replicate`, in ms,
+  /// before sending it again.
+  class replicateTimeout -> Integer => 1000
+
+  /// The `replicate` message for `result`.
+  class replicateBody: result :: TxnResult -> Body =>
+    #{"type" => "replicate", "stamp" => result stamp, "writes" => result writes}
+
+  /// `node`, with the handlers of this challenge.
+  class setUp: node :: MaelstromNode -> MaelstromNode =>
+    store := TxnStore spawn
+    node
+      handle: "txn"
+      with: [:msg :: MaelstromMessage |
+        self txn: msg on: node in: store
+      ]; handle: "replicate" with: [:msg :: MaelstromMessage |
+      store apply: (msg listAt: "writes") stamp: (msg integerAt: "stamp")
+      node reply: msg with: #{"type" => "replicate_ok"}
+    ]
+    node
+
+  /// Run the transaction in `msg`, answer it, and send its writes on.
+  class txn: msg :: MaelstromMessage on: node :: MaelstromNode in: store :: TxnStore -> Nil =>
+    site := TxnStore siteOf: node id among: node nodeIds
+    result := store run: (msg listAt: "txn") at: site
+    node reply: msg with: #{"type" => "txn_ok", "txn" => result ops}
+    result isReadOnly ifTrue: [^nil]
+    body := self replicateBody: result
+    node peers do: [:peer :: String | [Transactions send: body to: peer from: node] fork]
+    nil
+
+  /// Send `body` to `peer` until it acknowledges it.
+  class send: body :: Body to: peer :: String from: node :: MaelstromNode -> Nil =>
+    [(node rpc: peer body: body timeout: Transactions replicateTimeout) isOk] whileFalse: [nil]
+    nil
