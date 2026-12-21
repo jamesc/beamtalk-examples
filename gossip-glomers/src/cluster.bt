@@ -1,0 +1,23 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// Cluster — lines of Maelstrom's protocol, for driving nodes in tests and
+/// examples the way Maelstrom does.
+///
+/// ## Examples
+/// ```beamtalk
+/// (MaelstromMessage parse: (Cluster init: "n1" of: #("n1", "n2"))) unwrap type   // => "init"
+/// (MaelstromMessage parse: (Cluster from: "c1" to: "n1" body: #{"type" => "read", "msg_id" => 3})) unwrap msgId   // => 3
+/// ```
+Object subclass: Cluster
+
+  /// The `init` Maelstrom sends `node`, in a cluster of `nodes`.
+  class init: node :: String of: nodes :: List(String) -> String =>
+    self
+      from: "c0"
+      to: node
+      body: #{"type" => "init", "msg_id" => 1, "node_id" => node, "node_ids" => nodes}
+
+  /// A message from `src` to `dest` with `body`, as a line.
+  class from: src :: String to: dest :: String body: body :: Body -> String =>
+    (MaelstromMessage src: src dest: dest body: body) asLine

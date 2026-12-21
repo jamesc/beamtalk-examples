@@ -1,0 +1,258 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+// BUnit tests for the node library: reading messages, answering them,
+// routing replies to the RPCs that wait for them, and RPC timeouts. A node
+// writes to a LineBuffer here, and the tests feed it lines as Maelstrom
+// would, so no JVM or Maelstrom is needed.
+
+TestCase subclass: MaelstromNodeTest
+
+  /// A node `n1` in a cluster of `n1` and `n2`, already past `init`, whose
+  /// `init_ok` is the buffer's first line.
+  node: out =>
+    node := MaelstromNode writingTo: out
+    node receive: (Cluster init: "n1" of: #("n1", "n2"))
+    out await: 1
+    node
+
+  /// The `index`th line written (1-based), as a message, once it is there.
+  line: index of: out =>
+    (MaelstromMessage parse: ((out await: index) at: index)) unwrap
+
+  // === Reading messages ===
+  testParseReadsAMessage =>
+    msg := (MaelstromMessage
+      parse: (Cluster from: "c1" to: "n1" body: #{"type" => "echo", "msg_id" => 7, "echo" => "hi"})
+    ) unwrap
+    self assert: msg src equals: "c1"
+    self assert: msg dest equals: "n1"
+    self assert: msg type equals: "echo"
+    self assert: msg msgId equals: 7
+    self assert: msg inReplyTo isNil
+    self assert: (msg stringAt: "echo") equals: "hi"
+
+  testParseReadsAReply =>
+    msg := (MaelstromMessage
+      parse: (Cluster from: "n2" to: "n1" body: #{"type" => "read_ok", "in_reply_to" => 3})
+    ) unwrap
+    self assert: msg inReplyTo equals: 3
+    self assert: msg msgId isNil
+    self deny: msg isError
+
+  testParseRejectsWhatIsNotAMessage =>
+    self assert: (MaelstromMessage parse: "not json") isError
+    self assert: (MaelstromMessage parse: "[1, 2]") isError
+    self assert: (MaelstromMessage parse: "\{""src"": ""c1"", ""body"": \{}}") isError
+    self assert: (MaelstromMessage parse: "\{""src"": 1, ""dest"": ""n1"", ""body"": \{}}") isError
+
+  testTypedFieldsRaiseOnTheWrongType =>
+    msg := (MaelstromMessage
+      parse: (Cluster from: "c1" to: "n1" body: #{"type" => "x", "n" => "five"})
+    ) unwrap
+    self assert: (Result tryDo: [msg integerAt: "n"]) isError
+    self assert: (Result tryDo: [msg stringAt: "missing"]) isError
+
+  testAMessageSurvivesARoundTrip =>
+    msg := MaelstromMessage src: "n1" dest: "n2" body: #{"type" => "gossip", "values" => #(1, 2, 3)}
+    self assert: (MaelstromMessage parse: msg asLine) unwrap equals: msg
+
+  testAReplyAnswersTheRequest =>
+    msg := (MaelstromMessage
+      parse: (Cluster from: "c1" to: "n1" body: #{"type" => "echo", "msg_id" => 7})
+    ) unwrap
+    reply := msg replyWith: #{"type" => "echo_ok"} id: 3
+    self assert: reply src equals: "n1"
+    self assert: reply dest equals: "c1"
+    self assert: reply inReplyTo equals: 7
+    self assert: reply msgId equals: 3
+
+  testRpcErrorsReadTheirCode =>
+    error := RpcError fromBody: #{"type" => "error", "code" => 20, "text" => "no such key"}
+    self assert: error isKeyDoesNotExist
+    self assert: error text equals: "no such key"
+    self assert: error isDefinite
+    self deny: RpcError timeout isDefinite
+    self assert: (RpcError fromBody: #{"type" => "error"}) code equals: 13
+
+  // === Answering ===
+  testInitIsAnswered =>
+    out := LineBuffer spawn
+    node := self node: out
+    initOk := self line: 1 of: out
+    self assert: initOk type equals: "init_ok"
+    self assert: initOk inReplyTo equals: 1
+    self assert: initOk dest equals: "c0"
+    self assert: node id equals: "n1"
+    self assert: node nodeIds equals: #("n1", "n2")
+    self assert: node peers equals: #("n2")
+
+  testAHandlerAnswers =>
+    out := LineBuffer spawn
+    node := Echo setUp: (self node: out)
+    node receive: (Cluster
+      from: "c1"
+      to: "n1"
+      body: #{"type" => "echo", "msg_id" => 5, "echo" => "hello"}
+    )
+    reply := self line: 2 of: out
+    self assert: reply type equals: "echo_ok"
+    self assert: reply inReplyTo equals: 5
+    self assert: reply dest equals: "c1"
+    self assert: (reply stringAt: "echo") equals: "hello"
+
+  testAnUnknownTypeIsNotSupported =>
+    out := LineBuffer spawn
+    node := self node: out
+    node receive: (Cluster from: "c1" to: "n1" body: #{"type" => "frobnicate", "msg_id" => 5})
+    reply := self line: 2 of: out
+    self assert: reply isError
+    self assert: (reply integerAt: "code") equals: 10
+    self assert: reply inReplyTo equals: 5
+
+  testAFailingHandlerAnswersWithACrash =>
+    out := LineBuffer spawn
+    node := Echo setUp: (self node: out)
+    node receive: (Cluster from: "c1" to: "n1" body: #{"type" => "echo", "msg_id" => 5})
+    reply := self line: 2 of: out
+    self assert: reply isError
+    self assert: (reply integerAt: "code") equals: 13
+    self assert: reply inReplyTo equals: 5
+
+  testIdsAreUniqueOnANode =>
+    out := LineBuffer spawn
+    node := UniqueIds setUp: (self node: out)
+    (1 to: 50) do: [:i |
+      node receive: (Cluster from: "c1" to: "n1" body: #{"type" => "generate", "msg_id" => i})
+    ]
+    lines := out await: 51
+    ids := (lines drop: 1) collect: [:line | (MaelstromMessage parse: line) unwrap stringAt: "id"]
+    self assert: ids asSet size equals: 50
+    self assert: (ids allSatisfy: [:id | id startsWith: "n1-"])
+
+  // === Routing replies to RPCs ===
+  testAReplyWakesItsRpc =>
+    out := LineBuffer spawn
+    node := self node: out
+    node
+      handle: "ask"
+      with: [:msg :: MaelstromMessage |
+        answer := node rpc: "n2" body: #{"type" => "read"}
+        node
+          reply: msg
+          with: (answer match: [
+            Result ok: body -> #{"type" => "ask_ok", "value" => (body at: "value")};
+            Result error: e -> e asBody
+          ]
+          )
+      ]
+    node receive: (Cluster from: "c1" to: "n1" body: #{"type" => "ask", "msg_id" => 9})
+    request := self line: 2 of: out
+    self assert: request dest equals: "n2"
+    self assert: request type equals: "read"
+    self assert: node pendingCount equals: 1
+    node receive: (Cluster
+      from: "n2"
+      to: "n1"
+      body: #{"type" => "read_ok", "in_reply_to" => request msgId, "value" => 42}
+    )
+    answer := self line: 3 of: out
+    self assert: answer type equals: "ask_ok"
+    self assert: (answer integerAt: "value") equals: 42
+    self assert: answer inReplyTo equals: 9
+    self assert: node pendingCount equals: 0
+
+  testRepliesFindTheirOwnRpcs =>
+    out := LineBuffer spawn
+    node := self node: out
+    node
+      handle: "ask"
+      with: [:msg :: MaelstromMessage |
+        answer := node rpc: "n2" body: #{"type" => "read", "key" => (msg at: "key")}
+        node reply: msg with: #{"type" => "ask_ok", "value" => (answer unwrap at: "value")}
+      ]
+    node
+      receive: (Cluster from: "c1" to: "n1" body: #{"type" => "ask", "msg_id" => 1, "key" => "a"})
+    node
+      receive: (Cluster from: "c2" to: "n1" body: #{"type" => "ask", "msg_id" => 1, "key" => "b"})
+    out await: 3
+    requests := #(2, 3) collect: [:i | self line: i of: out]
+    // Answer in the opposite order to the requests, each with its key.
+    requests reversed do: [:req :: MaelstromMessage |
+      node receive: (Cluster
+        from: "n2"
+        to: "n1"
+        body: #{"type" => "read_ok", "in_reply_to" => req msgId, "value" => (req stringAt: "key")}
+      )
+    ]
+    answers := #(4, 5) collect: [:i | self line: i of: out]
+    byClient := answers
+      inject: #{}
+      into: [:acc :each :: MaelstromMessage | acc at: each dest put: (each stringAt: "value")]
+    self assert: byClient equals: #{"c1" => "a", "c2" => "b"}
+
+  testAnErrorReplyIsAnError =>
+    out := LineBuffer spawn
+    node := self node: out
+    node
+      handle: "ask"
+      with: [:msg :: MaelstromMessage |
+        answer := node rpc: "n2" body: #{"type" => "read"}
+        node
+          reply: msg
+          with: (answer match: [
+            Result ok: _ -> #{"type" => "ask_ok"};
+            Result error: e -> #{"type" => "ask_failed", "code" => e code}
+          ]
+          )
+      ]
+    node receive: (Cluster from: "c1" to: "n1" body: #{"type" => "ask", "msg_id" => 9})
+    request := self line: 2 of: out
+    error := (RpcError keyDoesNotExist: "none") asBody at: "in_reply_to" put: request msgId
+    node receive: (Cluster from: "n2" to: "n1" body: error)
+    answer := self line: 3 of: out
+    self assert: answer type equals: "ask_failed"
+    self assert: (answer integerAt: "code") equals: 20
+
+  testAnRpcTimesOut =>
+    out := LineBuffer spawn
+    node := self node: out
+    node
+      handle: "ask"
+      with: [:msg :: MaelstromMessage |
+        answer := node rpc: "n2" body: #{"type" => "read"} timeout: 50
+        node
+          reply: msg
+          with: (answer match: [
+            Result ok: _ -> #{"type" => "ask_ok"};
+            Result error: e -> #{"type" => "ask_failed", "timeout" => e isTimeout}
+          ]
+          )
+      ]
+    node receive: (Cluster from: "c1" to: "n1" body: #{"type" => "ask", "msg_id" => 9})
+    request := self line: 2 of: out
+    answer := self line: 3 of: out
+    self assert: answer type equals: "ask_failed"
+    self assert: (answer at: "timeout") equals: true
+    self assert: node pendingCount equals: 0
+    // A reply after the timeout finds nobody waiting, and nothing breaks.
+    node receive: (Cluster
+      from: "n2"
+      to: "n1"
+      body: #{"type" => "read_ok", "in_reply_to" => request msgId}
+    )
+    self assert: node pendingCount equals: 0
+    self assert: out lines size equals: 3
+
+  testAnUnwantedReplyGoesToItsTypesHandler =>
+    out := LineBuffer spawn
+    node := self node: out
+    node
+      handle: "gossip_ok"
+      with: [:msg :: MaelstromMessage |
+        node send: "c9" body: #{"type" => "saw", "of" => msg inReplyTo}
+      ]
+    node receive: (Cluster from: "n2" to: "n1" body: #{"type" => "gossip_ok", "in_reply_to" => 77})
+    saw := self line: 2 of: out
+    self assert: saw type equals: "saw"
+    self assert: (saw integerAt: "of") equals: 77

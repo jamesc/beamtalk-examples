@@ -1,0 +1,67 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// RpcError — an error reply of Maelstrom's protocol, or an RPC that timed out.
+///
+/// A body of type `error` carries a numeric `code` and a `text`. Maelstrom's
+/// `doc/protocol.md` lists the codes; the ones these programs use have
+/// class methods. A timeout is code 0, as Maelstrom's own `timeout` error.
+///
+/// ## Examples
+/// ```beamtalk
+/// RpcError timeout code                         // => 0
+/// RpcError timeout isDefinite                   // => false
+/// (RpcError keyDoesNotExist: "k") code          // => 20
+/// (RpcError fromBody: #{"type" => "error", "code" => 22, "text" => "no"}) isPreconditionFailed   // => true
+/// ((RpcError notSupported: "x") asBody at: "code")   // => 10
+/// ```
+Value subclass: RpcError
+  /// The error code.
+  field: code :: Integer = 13
+  /// What went wrong, for people.
+  field: text :: String = ""
+
+  /// No reply came in time (Maelstrom's code 0). The request may or may
+  /// not have taken effect.
+  class timeout -> RpcError => self code: 0 text: "timed out"
+
+  /// The node does not handle this message type (code 10).
+  class notSupported: text :: String -> RpcError => self code: 10 text: text
+
+  /// Something went wrong in the node (code 13, `crash`).
+  class crash: text :: String -> RpcError => self code: 13 text: text
+
+  /// A key-value store has no such key (code 20).
+  class keyDoesNotExist: text :: String -> RpcError => self code: 20 text: text
+
+  /// A compare-and-set found another value (code 22).
+  class preconditionFailed: text :: String -> RpcError =>
+    self code: 22 text: text
+
+  /// A transaction was aborted by a conflict (code 30).
+  class txnConflict: text :: String -> RpcError => self code: 30 text: text
+
+  /// The error carried by an error reply's body.
+  class fromBody: body :: Body -> RpcError =>
+    code := (body at: "code" ifAbsent: [13]) match: [
+      n :: Integer -> n;
+      _ -> 13
+    ]
+    self code: code text: "{body at: "text" ifAbsent: [""]}"
+
+  /// Whether it was a timeout.
+  isTimeout -> Boolean => self.code =:= 0
+
+  /// Whether the key was missing.
+  isKeyDoesNotExist -> Boolean => self.code =:= 20
+
+  /// Whether a compare-and-set failed.
+  isPreconditionFailed -> Boolean => self.code =:= 22
+
+  /// Whether the request certainly did not take effect. Only a timeout
+  /// (code 0) and a crash (code 13) leave it in doubt.
+  isDefinite -> Boolean => (self.code =:= 0 or: [self.code =:= 13]) not
+
+  /// The error as a reply body.
+  asBody -> Body =>
+    #{"type" => "error", "code" => self.code, "text" => self.text}

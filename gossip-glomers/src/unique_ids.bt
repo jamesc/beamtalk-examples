@@ -1,0 +1,38 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// UniqueIds — challenge 2: answer every `generate` with an id unique
+/// across the cluster, with no coordination, even under partitions.
+///
+/// An id is the node's id and a number the node has not handed out before
+/// (its next `msg_id`): `"n1-7"`. Node ids are unique, so the ids are too.
+///
+/// ```bash
+/// ./run unique-ids
+/// ```
+///
+/// ## Examples
+/// ```beamtalk
+/// out := LineBuffer spawn
+/// node := UniqueIds setUp: (MaelstromNode writingTo: out)
+/// node receive: (Cluster init: "n1" of: #("n1"))
+/// UniqueIds idFor: node                // => "n1-2"
+/// UniqueIds idFor: node                // => "n1-3"
+/// ```
+Object subclass: UniqueIds
+
+  /// The entry point: a node on standard input and output.
+  class main: _args :: List(String) -> Nil =>
+    MaelstromNode serve: (self setUp: MaelstromNode spawn)
+
+  /// `node`, with the handlers of this challenge.
+  class setUp: node :: MaelstromNode -> MaelstromNode =>
+    node
+      handle: "generate"
+      with: [:msg :: MaelstromMessage |
+        node reply: msg with: #{"type" => "generate_ok", "id" => (self idFor: node)}
+      ]
+    node
+
+  /// A new id, unique across the cluster.
+  class idFor: node :: MaelstromNode -> String => "{node id}-{node nextMsgId}"

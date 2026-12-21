@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Copyright 2026 James Casey
+# SPDX-License-Identifier: Apache-2.0
+#
+# Run one challenge under Maelstrom, with the parameters from its page on
+# https://fly.io/dist-sys/. Extra arguments go to `maelstrom test`.
+#
+#   ./run echo
+#   ./run unique-ids --time-limit 10
+#
+# MAELSTROM names the maelstrom script (default: `maelstrom` on the PATH).
+# Results land in ./store/ (Maelstrom's own layout; `maelstrom serve` shows them).
+set -euo pipefail
+dir=$(cd "$(dirname "$0")" && pwd)
+challenge=${1:-}
+shift || true
+case $challenge in
+  echo)
+    class=Echo
+    args=(-w echo --node-count 1 --time-limit 10) ;;
+  unique-ids)
+    class=UniqueIds
+    args=(-w unique-ids --time-limit 30 --rate 1000 --node-count 3 --availability total --nemesis partition) ;;
+  *)
+    echo "usage: ./run <challenge> [maelstrom args...]" >&2
+    echo "challenges: echo unique-ids" >&2
+    exit 2 ;;
+esac
+beamtalk -C "$dir" build >&2
+cd "$dir"
+GG_CLASS=$class exec "${MAELSTROM:-maelstrom}" test "${args[@]}" --bin "$dir/node" "$@"

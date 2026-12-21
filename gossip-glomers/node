@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Copyright 2026 James Casey
+# SPDX-License-Identifier: Apache-2.0
+#
+# The program Maelstrom runs for each node (its --bin). GG_CLASS, set by
+# ./run, names the challenge's class; the node speaks Maelstrom's protocol
+# on standard input and output.
+exec beamtalk -C "$(dirname "$0")" run "${GG_CLASS:?set GG_CLASS, or use ./run}" main:

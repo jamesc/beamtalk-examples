@@ -1,0 +1,50 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// LineBuffer — where a node writes its lines when a test drives it.
+///
+/// A node writes to standard output, or, when it has one, to a
+/// `LineBuffer`. A test reads what the node wrote with `lines`, or waits
+/// for it with `await:`, since handlers run in processes of their own and
+/// write a little later.
+///
+/// ## Examples
+/// ```beamtalk
+/// buffer := LineBuffer spawn
+/// buffer write: "one"
+/// buffer write: "two"
+/// buffer lines                 // => #("one", "two")
+/// buffer await: 2              // => #("one", "two")
+/// ```
+Actor subclass: LineBuffer
+  /// What was written, oldest first.
+  state: written :: List(String) = #()
+  /// Callers of `await:` still waiting, with how many lines each wants.
+  state: waiting :: List(Tuple) = #()
+
+  /// Add `line`, and answer every waiting caller whose line has come.
+  write: line :: String -> Nil =>
+    self.written := self.written add: line
+    stillWaiting := self.waiting reject: [:each | self answer: each]
+    self.waiting := stillWaiting
+    nil
+
+  /// Every line written so far.
+  lines -> List(String) => self.written
+
+  /// The first `count` lines, once that many have been written. Waits up
+  /// to the call's timeout (5 seconds unless sent through `withTimeout:`).
+  await: count :: Integer -> List(String) =>
+    self.written size >= count ifTrue: [^self.written take: count]
+    self.waiting := self.waiting add: {count, self deferReply}
+    nil
+
+  /// Answer `waiter` if its lines have come; answers whether it did.
+  answer: waiter :: Tuple -> Boolean =>
+    {count, replyTo} := waiter
+    self.written size >= count
+      ifTrue: [
+        replyTo reply: (self.written take: count)
+        true
+      ]
+      ifFalse: [false]
