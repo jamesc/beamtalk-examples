@@ -1,0 +1,119 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+// BUnit tests for challenge 5, the Kafka-style log. Where a node talks to
+// another node or to lin-kv, the test plays that part: it reads the node's
+// requests from its output and answers them.
+
+TestCase subclass: KafkaLogTest
+
+  /// A log node `id` of `ids` on the backend `backend`, past `init`.
+  node: id of: ids backend: backend out: out =>
+    node := KafkaLog setUp: (MaelstromNode writingTo: out) backend: backend
+    node receive: (Cluster init: id of: ids)
+    out await: 1
+    node
+
+  line: index of: out =>
+    (MaelstromMessage parse: ((out await: index) at: index)) unwrap
+
+  /// Send `body` to `node` (`n0`) from client `c1`.
+  client: body to: node =>
+    node receive: (Cluster from: "c1" to: "n0" body: body)
+
+  /// Answer `request` from its destination with `body`.
+  answer: request to: node with: body =>
+    node receive: (Cluster
+      from: request dest
+      to: request src
+      body: (body at: "in_reply_to" put: request msgId)
+    )
+
+  testALocalLogNumbersEachKeysMessages =>
+    log := LocalLog spawn
+    self
+      assert: (log append: 10 to: "a")
+      equals: 0
+    self
+      assert: (log append: 11 to: "a")
+      equals: 1
+    self
+      assert: (log append: 20 to: "b")
+      equals: 0
+    self
+      assert: (log poll: #{"a" => 1, "b" => 5, "c" => 0})
+      equals: #{"a" => #(#(1, 11)), "b" => #(), "c" => #()}
+
+  testALocalLogNeverLowersACommit =>
+    log := LocalLog spawn
+    log commit: #{"a" => 3}
+    log commit: #{"a" => 1, "b" => 0}
+    self assert: (log committed: #("a", "b", "c")) equals: #{"a" => 3, "b" => 0}
+
+  testOneNodeServesEveryRequest =>
+    out := LineBuffer spawn
+    node := self node: "n0" of: #("n0") backend: "owned" out: out
+    self client: #{"type" => "send", "msg_id" => 1, "key" => "k", "msg" => 7} to: node
+    sent := self line: 2 of: out
+    self assert: sent type equals: "send_ok"
+    self assert: (sent integerAt: "offset") equals: 0
+    self client: #{"type" => "poll", "msg_id" => 2, "offsets" => #{"k" => 0}} to: node
+    self assert: ((self line: 3 of: out) at: "msgs") equals: #{"k" => #(#(0, 7))}
+    self client: #{"type" => "commit_offsets", "msg_id" => 3, "offsets" => #{"k" => 0}} to: node
+    self assert: (self line: 4 of: out) type equals: "commit_offsets_ok"
+    self client: #{"type" => "list_committed_offsets", "msg_id" => 4, "keys" => #("k")} to: node
+    self assert: ((self line: 5 of: out) at: "offsets") equals: #{"k" => 0}
+
+  testASendIsForwardedToTheKeysOwner =>
+    out := LineBuffer spawn
+    node := self node: "n0" of: #("n0", "n1") backend: "owned" out: out
+    // "1" hashes to n1.
+    self client: #{"type" => "send", "msg_id" => 1, "key" => "1", "msg" => 7} to: node
+    forwarded := self line: 2 of: out
+    self assert: forwarded dest equals: "n1"
+    self assert: forwarded type equals: "send"
+    self assert: (forwarded stringAt: "key") equals: "1"
+    self answer: forwarded to: node with: #{"type" => "send_ok", "offset" => 4}
+    sent := self line: 3 of: out
+    self assert: sent dest equals: "c1"
+    self assert: (sent integerAt: "offset") equals: 4
+
+  testAPollMergesLocalAndForwardedKeys =>
+    out := LineBuffer spawn
+    node := self node: "n0" of: #("n0", "n1") backend: "owned" out: out
+    // "2" hashes to n0, "1" to n1.
+    self client: #{"type" => "send", "msg_id" => 1, "key" => "2", "msg" => 5} to: node
+    self assert: (self line: 2 of: out) type equals: "send_ok"
+    self client: #{"type" => "poll", "msg_id" => 2, "offsets" => #{"1" => 0, "2" => 0}} to: node
+    forwarded := self line: 3 of: out
+    self assert: forwarded type equals: "poll"
+    self assert: (forwarded at: "offsets") equals: #{"1" => 0}
+    self answer: forwarded to: node with: #{"type" => "poll_ok", "msgs" => #{"1" => #(#(0, 9))}}
+    self assert: ((self line: 4 of: out) at: "msgs") equals: #{"1" => #(#(0, 9)), "2" => #(#(0, 5))}
+
+  testLinKvTakesAnOffsetThenWritesTheMessage =>
+    out := LineBuffer spawn
+    node := self node: "n0" of: #("n0", "n1") backend: "lin-kv" out: out
+    self client: #{"type" => "send", "msg_id" => 1, "key" => "k", "msg" => 7} to: node
+    read := self line: 2 of: out
+    self assert: read dest equals: "lin-kv"
+    self assert: (read stringAt: "key") equals: "next-k"
+    self answer: read to: node with: #{"type" => "read_ok", "value" => 3}
+    cas := self line: 3 of: out
+    self assert: cas type equals: "cas"
+    // Another node took offset 3 first: read again and try 4.
+    self answer: cas to: node with: (RpcError preconditionFailed: "taken") asBody
+    self answer: (self line: 4 of: out) to: node with: #{"type" => "read_ok", "value" => 4}
+    cas2 := self line: 5 of: out
+    self assert: (cas2 integerAt: "from") equals: 4
+    self assert: (cas2 integerAt: "to") equals: 5
+    self answer: cas2 to: node with: #{"type" => "cas_ok"}
+    write := self line: 6 of: out
+    self assert: (write stringAt: "key") equals: "entry-k-4"
+    self assert: (write integerAt: "value") equals: 7
+    self answer: write to: node with: #{"type" => "write_ok"}
+    self assert: ((self line: 7 of: out) integerAt: "offset") equals: 4
+
+  testAnUnknownBackendIsRefused =>
+    node := MaelstromNode writingTo: LineBuffer spawn
+    self assert: (Result tryDo: [KafkaLog backend: "linkv" for: node]) isError

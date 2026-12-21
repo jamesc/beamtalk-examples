@@ -22,6 +22,9 @@ the parameters from the challenge's page (see `./run`).
 | 3d. Efficient broadcast I | `Broadcast` (100 ms gossip) | `broadcast`, 25 nodes, 100 ops/s, 100 ms latency, 20 s | see below |
 | 3e. Efficient broadcast II | `Broadcast` (400 ms gossip) | as 3d | see below |
 | 4. Grow-only counter | `GrowOnlyCounter` | `g-counter`, 3 nodes, 100 ops/s, 20 s, partitions | 1,920/1,920 ops ok; every node's final read 1,256 |
+| 5a. Single-node Kafka-style log | `KafkaLog` | `kafka`, 1 node, concurrency 2n, 1,000 ops/s, 20 s | 16,599 ops ok (7,934 sends, 8,396 polls); no lost or reordered messages |
+| 5b. Multi-node Kafka-style log | `KafkaLog lin-kv` | `kafka`, 2 nodes, concurrency 2n, 1,000 ops/s, 20 s | 15,285 ops ok (7,255 sends, 7,776 polls); none lost |
+| 5c. Efficient Kafka-style log | `KafkaLog` (owned keys) | as 5b | 16,700 ops ok (8,022 sends, 8,392 polls); none lost |
 
 The efficiency challenges set targets for servers' messages per operation and
 for the latency of a broadcast value becoming visible on every node
@@ -38,7 +41,21 @@ In 3c the stable latencies are long (median 3.8 s, at most 14.8 s) because a
 value broadcast on one side of a partition reaches the other side only when it
 heals; the checker asks only that nothing is lost.
 
-The other challenges (Kafka-style log, transactions) come in later changes.
+5c asks for a 5b that sends fewer messages and answers sooner. Latencies are
+from invocation to reply, worked out from each run's `history.edn`:
+
+| | Msgs per op (all / between servers) | Send: median, p99 | Poll: median, p99 |
+|---|---:|---:|---:|
+| 5a, one node | 2.17 / 0 | 0.9 ms, 3.3 ms | 1.0 ms, 4.5 ms |
+| 5b, `lin-kv` | 15.6 / 13.5 | 2.2 ms, 12.3 ms | 2.1 ms, 36.6 ms |
+| 5c, owned keys | 3.44 / 1.26 | 1.4 ms, 8.0 ms | 1.9 ms, 9.9 ms |
+
+In 5b the worst realtime lag (a poll that misses a message already sent) was
+29.9 s for one key. That is allowed. The likely cause: a poll reads at most ten
+entries, one `lin-kv` round trip each, so a client that falls behind catches
+up only ten messages a poll. 5c's worst lag was 0.
+
+The transactions challenge comes in a later change.
 
 Machine: 4-core Linux container, OpenJDK 21, Maelstrom 0.2.4, Beamtalk
 `0.10.0-edge+d157944`.
@@ -66,6 +83,7 @@ Then, in this directory:
 ./run unique-ids
 ./run broadcast-d                    # broadcast-a … broadcast-e for 3a … 3e
 ./run counter
+./run kafka-c                        # kafka-a, kafka-b (lin-kv), kafka-c
 ./run unique-ids --time-limit 5      # extra arguments go to `maelstrom test`
 ```
 
@@ -179,23 +197,51 @@ Maelstrom's `seq-kv` holds the counter, and `KvStore` is its client (`read:`,
   key of the node's own (`sync-n1`). Without that, a run ended with final
   reads of 1,316, 1,316 and 1,315, and Maelstrom failed it.
 
+### Kafka-style log
+
+`KafkaLog` answers `send`, `poll`, `commit_offsets` and
+`list_committed_offsets` the same way on every backend. Each backend speaks
+`LogBackend` (`append:to:`, `poll:`, `commit:`, `committed:`), and the node's
+argument picks one:
+
+- **`LocalLog`**, an actor holding each key's messages and committed offset.
+  Offsets come from one actor, one message at a time, so they are dense and
+  never handed out twice. On one node this is all of 5a.
+- **`LinKvLog`** (5b) keeps everything in `lin-kv`. A send reads the key's
+  counter `next-<key>` and compare-and-sets it one higher. On a precondition
+  failure it reads again, so two nodes never get the same offset. Then it
+  writes the message to `entry-<key>-<offset>`. A poll reads entries from its
+  offset until one is missing. An offset that is taken but not yet written
+  ends the poll, so a poll never skips one. A commit compare-and-sets
+  `committed-<key>` upwards only.
+- **`OwnedLog`** (5c) gives every key one owner, picked by hashing the key over
+  the node ids. The owner keeps that key in its `LocalLog`, and any other node
+  forwards the request, with just that owner's keys, as the same message
+  type. A poll or commit that spans owners is split up and the replies are
+  merged. A send costs at most one round trip between servers, and none when
+  the client picked the owner. Nothing is in `lin-kv`, so a crashed node
+  would lose its keys. Maelstrom's `kafka` workload crashes clients, not
+  nodes.
+
 ## Language gaps found
 
-Three problems shaped the node's I/O and API. Each was reported upstream with
-a reproduction, and the node works around it:
+Two problems shaped the node's I/O and API. Each was reported upstream with a
+reproduction, and the node works around it:
 
-- While one process waits in `Console readLine`, `Console printLine:` from
-  every other process waits too. A node must answer while its next line has
-  yet to come, so the node writes standard output through a file handle on
-  `/dev/stdout`, not `Console`.
-- While a process waits reading `/dev/stdin` as a file (`File open:do:` and
-  `lines`), loading a class that is not loaded yet waits too, and so does
-  raising an error. So the reader uses `Console readLine`, which does not
-  have this problem.
-- A user-defined `on:do:` is compiled as `Block>>on:do:` (the exception
-  handler) whatever its receiver, so `node on: "echo" do: [...]` ran the
-  "handler" block with an error. The method is `handle:with:` instead.
+- **BT-6643.** While a process waits reading `/dev/stdin` as a file
+  (`File open:do:` and `lines`), loading a class that is not loaded yet waits
+  too, and so does raising an error. So a forked process reads with
+  `Console readLine`, which does not have this problem.
+- **BT-6640.** A user-defined `on:do:` is compiled as `Block>>on:do:` (the
+  exception handler) whatever its receiver, so `node on: "echo" do: [...]` ran
+  the "handler" block with an error. The method is `handle:with:` instead.
 
-Also reported: reading a field a class does not have (`self.msgId`, meant as
-the send `self msgId`) compiles, even with `--warnings-as-errors`, and fails
-only at run time.
+Also reported:
+
+- **BT-6644.** Reading a field a class does not have (`self.msgId`, meant as
+  the send `self msgId`) compiles, even with `--warnings-as-errors`, and fails
+  only at run time.
+- **BT-6642**, since found not to reproduce. I had thought `Console
+  printLine:` waited behind a `Console readLine` in another process. It was
+  most likely BT-6643 seen from another angle. The node still writes through
+  a file handle on `/dev/stdout`, which works either way.

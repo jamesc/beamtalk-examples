@@ -1,0 +1,51 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// JsonShape — parsed JSON (a `JsonValue`) checked into the types the
+/// programs use. Each raises on JSON of another shape.
+///
+/// ## Examples
+/// ```beamtalk
+/// JsonShape integer: 3                                  // => 3
+/// JsonShape integerMap: #{"a" => 1, "b" => 2}           // => #{"a" => 1, "b" => 2}
+/// JsonShape strings: #("a", "b")                        // => #("a", "b")
+/// JsonShape map: #{"a" => #(1)}                         // => #{"a" => #(1)}
+/// (Result tryDo: [JsonShape integer: "3"]) isError      // => true
+/// ```
+Object subclass: JsonShape
+
+  /// `json`, an integer.
+  class integer: json :: JsonValue -> Integer =>
+    json match: [
+      n :: Integer -> n;
+      other -> self error: "not an integer: {other}"
+    ]
+
+  /// `json`, a string.
+  class string: json :: JsonValue -> String =>
+    json match: [
+      s :: String -> s;
+      other -> self error: "not a string: {other}"
+    ]
+
+  /// `json`, a list.
+  class list: json :: JsonValue -> List(JsonValue) =>
+    json match: [
+      l :: List -> l;
+      other -> self error: "not a list: {other}"
+    ]
+
+  /// `json`, an object.
+  class map: json :: JsonValue -> Dictionary(String, JsonValue) =>
+    json match: [
+      d :: Dictionary -> d;
+      other -> self error: "not an object: {other}"
+    ]
+
+  /// `json`, a list of strings.
+  class strings: json :: JsonValue -> List(String) =>
+    (self list: json) collect: [:each | self string: each]
+
+  /// `json`, an object of integers.
+  class integerMap: json :: JsonValue -> Dictionary(String, Integer) =>
+    (self map: json) collect: [:each | self integer: each]

@@ -1,0 +1,61 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// KafkaLog — challenge 5: append-only logs by key, with offsets clients
+/// commit, served by any node.
+///
+/// The handlers speak a `LogBackend`, and the node's argument picks it:
+///
+/// - `owned` (the default): each key's log lives on the node that owns it,
+///   and other nodes forward to it (`OwnedLog`). On one node that is a plain
+///   in-memory log (5a); on several, the efficient one (5c).
+/// - `lin-kv`: every log lives in Maelstrom's `lin-kv`, offsets taken by
+///   compare-and-set (`LinKvLog`, 5b).
+///
+/// ```bash
+/// ./run kafka-a     # also kafka-b (lin-kv), kafka-c (owned)
+/// ```
+///
+/// ## Examples
+/// ```beamtalk
+/// KafkaLog backendNames   // => #("owned", "lin-kv")
+/// ```
+Object subclass: KafkaLog
+
+  /// The entry point: a node on standard input and output, with the
+  /// backend `args first` (`owned` if none is given).
+  class main: args :: List(String) -> Nil =>
+    backend := args isEmpty ifTrue: ["owned"] ifFalse: [args first]
+    MaelstromNode serve: (self setUp: MaelstromNode spawn backend: backend)
+
+  /// The names of the backends.
+  class backendNames -> List(String) => #("owned", "lin-kv")
+
+  /// The backend called `name`, for `node`. A name that is not one of
+  /// `backendNames` raises, so a typo cannot run the wrong challenge.
+  class backend: name :: String for: node :: MaelstromNode -> LogBackend =>
+    (self backendNames includes: name)
+      ifFalse: [self error: "no backend {name}; one of {self backendNames}"]
+    name =:= "lin-kv"
+      ifTrue: [LinKvLog store: (KvStore lin: node)]
+      ifFalse: [OwnedLog node: node local: LocalLog spawn]
+
+  /// `node`, with the handlers of this challenge over the backend `name`.
+  class setUp: node :: MaelstromNode backend: name :: String -> MaelstromNode =>
+    log := self backend: name for: node
+    node
+      handle: "send"
+      with: [:msg :: MaelstromMessage |
+        offset := log append: (msg at: "msg") to: (msg stringAt: "key")
+        node reply: msg with: #{"type" => "send_ok", "offset" => offset}
+      ]; handle: "poll" with: [:msg :: MaelstromMessage |
+        polled := log poll: (JsonShape integerMap: (msg at: "offsets"))
+        node reply: msg with: #{"type" => "poll_ok", "msgs" => polled}
+      ]; handle: "commit_offsets" with: [:msg :: MaelstromMessage |
+        log commit: (JsonShape integerMap: (msg at: "offsets"))
+        node reply: msg with: #{"type" => "commit_offsets_ok"}
+      ]; handle: "list_committed_offsets" with: [:msg :: MaelstromMessage |
+        offsets := log committed: (JsonShape strings: (msg at: "keys"))
+        node reply: msg with: #{"type" => "list_committed_offsets_ok", "offsets" => offsets}
+      ]
+    node

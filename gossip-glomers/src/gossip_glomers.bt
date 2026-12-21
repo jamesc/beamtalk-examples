@@ -16,7 +16,7 @@
 ///
 /// ## Examples
 /// ```beamtalk
-/// GossipGlomers challenges   // => #("Echo", "UniqueIds", "Broadcast", "GrowOnlyCounter")
+/// GossipGlomers challenges   // => #("Echo", "UniqueIds", "Broadcast", "GrowOnlyCounter", "KafkaLog")
 /// ```
 Object subclass: GossipGlomers
 
@@ -29,10 +29,11 @@ Object subclass: GossipGlomers
       "UniqueIds" -> UniqueIds main: rest;
       "Broadcast" -> Broadcast main: rest;
       "GrowOnlyCounter" -> GrowOnlyCounter main: rest;
+      "KafkaLog" -> KafkaLog main: rest;
       other -> Console errorLine: "no challenge {other}; one of {self challenges}"
     ]
     nil
 
   /// The names of the challenges.
   class challenges -> List(String) =>
-    #("Echo", "UniqueIds", "Broadcast", "GrowOnlyCounter")
+    #("Echo", "UniqueIds", "Broadcast", "GrowOnlyCounter", "KafkaLog")
