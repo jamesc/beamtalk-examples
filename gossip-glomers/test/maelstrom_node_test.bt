@@ -87,6 +87,14 @@ TestCase subclass: MaelstromNodeTest
     self assert: node nodeIds equals: #("n1", "n2")
     self assert: node peers equals: #("n2")
 
+  testAfterInitRunsOnceTheNodeKnowsItsCluster =>
+    out := LineBuffer spawn
+    node := MaelstromNode writingTo: out
+    node afterInit: [out write: "started as {node id}"]
+    self assert: out lines equals: #()
+    node receive: (Cluster init: "n1" of: #("n1"))
+    self assert: ((out await: 2) includes: "started as n1")
+
   testAHandlerAnswers =>
     out := LineBuffer spawn
     node := Echo setUp: (self node: out)
@@ -109,6 +117,34 @@ TestCase subclass: MaelstromNodeTest
     self assert: reply isError
     self assert: (reply integerAt: "code") equals: 10
     self assert: reply inReplyTo equals: 5
+
+  testAnUnknownOneWayMessageIsDropped =>
+    out := LineBuffer spawn
+    node := Echo setUp: (self node: out)
+    node receive: (Cluster from: "n2" to: "n1" body: #{"type" => "frobnicate"})
+    node receive: (Cluster
+      from: "c1"
+      to: "n1"
+      body: #{"type" => "echo", "msg_id" => 5, "echo" => "after"}
+    )
+    // The next line is the echo's reply: nothing answered the one-way message.
+    self assert: ((self line: 2 of: out) stringAt: "echo") equals: "after"
+
+  testALateReplyWithNoHandlerIsDropped =>
+    out := LineBuffer spawn
+    node := Echo setUp: (self node: out)
+    // A reply nobody waits for, numbered as this library numbers replies.
+    node receive: (Cluster
+      from: "n2"
+      to: "n1"
+      body: #{"type" => "gossip_ok", "msg_id" => 8, "in_reply_to" => 3}
+    )
+    node receive: (Cluster
+      from: "c1"
+      to: "n1"
+      body: #{"type" => "echo", "msg_id" => 5, "echo" => "after"}
+    )
+    self assert: ((self line: 2 of: out) stringAt: "echo") equals: "after"
 
   testAFailingHandlerAnswersWithACrash =>
     out := LineBuffer spawn

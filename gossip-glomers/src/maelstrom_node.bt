@@ -9,8 +9,10 @@
 /// itself. Every other message goes to its type's handler, which runs in a
 /// process of its own: it may block on an RPC (`rpc:body:`) without holding
 /// up the node, which goes on routing other messages and the reply it
-/// waits for. A message of a type with no handler gets a `not-supported`
-/// error.
+/// waits for. A request (a message with a `msg_id` that is not a reply) of
+/// a type with no handler gets a `not-supported` error; any other such
+/// message is dropped, so two nodes never trade errors about each other's
+/// late replies.
 ///
 /// An RPC parks its caller (`deferReply`) under the request's `msg_id`.
 /// The reply whose `in_reply_to` names that id answers it, with
@@ -172,8 +174,9 @@ Server subclass: MaelstromNode
       at: msg type
       ifPresent: [:handler :: Handler | MaelstromNode run: handler on: msg for: self]
       ifAbsent: [
-        msg inReplyTo
-          ifNil: [self reply: msg with: (RpcError notSupported: "no handler for {msg type}") asBody]
+        msg isRequest ifTrue: [
+          self reply: msg with: (RpcError notSupported: "no handler for {msg type}") asBody
+        ]
       ]
     nil
 

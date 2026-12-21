@@ -1,0 +1,109 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// Broadcast — challenge 3: every value a client broadcasts to any node
+/// reaches every node, through partitions (3c), cheaply (3d, 3e).
+///
+/// A node keeps what it has seen in a `BroadcastState` and answers
+/// `broadcast` and `read` from it at once. Values spread by gossip: every
+/// `interval` milliseconds a node sends each neighbour, as one `gossip`
+/// RPC, the values it does not know the neighbour has. An acknowledged
+/// gossip marks them known; one that is lost goes again next round, which
+/// is what carries values across a partition once it heals.
+///
+/// The neighbours form a star, whatever `topology` Maelstrom suggests: the
+/// first node is the hub, and every other node's one neighbour. A value
+/// takes two hops to reach any node, and a round costs at most one gossip
+/// (and its acknowledgement) per leaf in each direction, however many
+/// values it carries. A longer interval means fewer, larger gossips and
+/// later delivery: 3d runs at 100 ms, 3e at 400 ms.
+///
+/// ```bash
+/// ./run broadcast-a     # 3a … 3e: broadcast-a, -b, -c, -d, -e
+/// ```
+///
+/// ## Examples
+/// ```beamtalk
+/// Broadcast neighboursOf: "n0" in: #("n0", "n1", "n2")   // => #("n1", "n2")
+/// Broadcast neighboursOf: "n2" in: #("n0", "n1", "n2")   // => #("n0")
+/// Broadcast neighboursOf: "n0" in: #("n0")               // => #()
+/// ```
+Object subclass: Broadcast
+
+  /// The entry point: a node on standard input and output, gossiping every
+  /// `args first` milliseconds (100 if none is given).
+  class main: args :: List(String) -> Nil =>
+    interval := args isEmpty ifTrue: [100] ifFalse: [args first asInteger]
+    MaelstromNode serve: (self setUp: MaelstromNode spawn interval: interval)
+
+  /// `node`, with the handlers of this challenge, gossiping every
+  /// `interval` milliseconds (never, for 0) once it knows its cluster.
+  class setUp: node :: MaelstromNode interval: interval :: Integer -> MaelstromNode =>
+    state := BroadcastState spawn
+    node
+      handle: "broadcast"
+      with: [:msg :: MaelstromMessage | self broadcast: msg to: state on: node];
+      handle: "read" with: [:msg :: MaelstromMessage | self read: msg from: state on: node];
+      handle: "topology" with: [:msg :: MaelstromMessage |
+        node reply: msg with: #{"type" => "topology_ok"}
+      ];
+      handle: "gossip" with: [:msg :: MaelstromMessage | self gossiped: msg to: state on: node];
+      afterInit: [self startGossip: state from: node every: interval]
+    node
+
+  /// A client's `broadcast`: keep its value, and acknowledge it.
+  class broadcast: msg :: MaelstromMessage
+      to: state :: BroadcastState
+      on: node :: MaelstromNode -> Nil =>
+    state add: #(msg integerAt: "message") from: nil
+    node reply: msg with: #{"type" => "broadcast_ok"}
+
+  /// A client's `read`: every value seen.
+  class read: msg :: MaelstromMessage
+      from: state :: BroadcastState
+      on: node :: MaelstromNode -> Nil =>
+    node reply: msg with: #{"type" => "read_ok", "messages" => state messages}
+
+  /// A neighbour's `gossip`: keep its values, and acknowledge them.
+  class gossiped: msg :: MaelstromMessage
+      to: state :: BroadcastState
+      on: node :: MaelstromNode -> Nil =>
+    state add: (msg integersAt: "messages") from: msg src
+    node reply: msg with: #{"type" => "gossip_ok"}
+
+  /// Gossip to this node's neighbours every `interval` milliseconds; with
+  /// an interval of 0, not at all (tests run the rounds themselves). The
+  /// timer lasts as long as the node's process: until its input ends.
+  class startGossip: state :: BroadcastState
+      from: node :: MaelstromNode
+      every: interval :: Integer -> Nil =>
+    interval > 0 ifFalse: [^nil]
+    neighbours := self neighboursOf: node id in: node nodeIds
+    Timer every: interval do: [Broadcast gossip: state from: node to: neighbours]
+    nil
+
+  /// The neighbours of `id` in a cluster of `ids`: a star around the
+  /// first node.
+  class neighboursOf: id :: String in: ids :: List(String) -> List(String) =>
+    ids isEmpty ifTrue: [^#()]
+    hub := ids first
+    id =:= hub ifTrue: [ids reject: [:each | each =:= hub]] ifFalse: [#(hub)]
+
+  /// One round: send each neighbour what it lacks, each in a process of its
+  /// own, and record what arrives.
+  class gossip: state :: BroadcastState
+      from: node :: MaelstromNode
+      to: neighbours :: List(String) -> Nil =>
+    neighbours do: [:peer :: String |
+      values := state startGossipTo: peer
+      values isEmpty ifFalse: [[self send: values to: peer from: node state: state] fork]
+    ]
+    nil
+
+  /// Gossip `values` to `peer`, and tell `state` whether they arrived.
+  class send: values :: List(Integer)
+      to: peer :: String
+      from: node :: MaelstromNode
+      state: state :: BroadcastState -> Nil =>
+    reply := node rpc: peer body: #{"type" => "gossip", "messages" => values} timeout: 1000
+    state finishGossipTo: peer values: values delivered: reply isOk

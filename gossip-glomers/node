@@ -3,6 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # The program Maelstrom runs for each node (its --bin). GG_CLASS, set by
-# ./run, names the challenge's class; the node speaks Maelstrom's protocol
-# on standard input and output.
-exec beamtalk -C "$(dirname "$0")" run "${GG_CLASS:?set GG_CLASS, or use ./run}" main:
+# ./run, names the challenge's class, and GG_ARGS (words) its arguments; the
+# node speaks Maelstrom's protocol on standard input and output.
+# shellcheck disable=SC2086
+# ./run builds the escript first (beamtalk build --escript --entry "GossipGlomers main:").
+exec "$(dirname "$0")/gossip_glomers" "${GG_CLASS:?set GG_CLASS, or use ./run}" ${GG_ARGS:-}

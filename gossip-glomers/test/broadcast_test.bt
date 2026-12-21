@@ -1,0 +1,100 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+// BUnit tests for challenge 3: the broadcast node's handlers, its gossip,
+// and the bookkeeping that keeps gossip from sending a value twice.
+
+TestCase subclass: BroadcastTest
+
+  /// A broadcast node `n1`, the hub of `n1` and `n2`, past `init`, with no
+  /// gossip timer: a test runs rounds itself.
+  node: out =>
+    node := Broadcast setUp: (MaelstromNode writingTo: out) interval: 0
+    node receive: (Cluster init: "n1" of: #("n1", "n2"))
+    out await: 1
+    node
+
+  line: index of: out =>
+    (MaelstromMessage parse: ((out await: index) at: index)) unwrap
+
+  testABroadcastIsReadBack =>
+    out := LineBuffer spawn
+    node := self node: out
+    node receive: (Cluster
+      from: "c1"
+      to: "n1"
+      body: #{"type" => "topology", "msg_id" => 1, "topology" => #{}}
+    )
+    self assert: (self line: 2 of: out) type equals: "topology_ok"
+    node receive: (Cluster
+      from: "c1"
+      to: "n1"
+      body: #{"type" => "broadcast", "msg_id" => 2, "message" => 7}
+    )
+    self assert: (self line: 3 of: out) type equals: "broadcast_ok"
+    node receive: (Cluster from: "c1" to: "n1" body: #{"type" => "read", "msg_id" => 3})
+    read := self line: 4 of: out
+    self assert: read type equals: "read_ok"
+    self assert: (read integersAt: "messages") equals: #(7)
+
+  testGossipIsAcknowledgedAndRead =>
+    out := LineBuffer spawn
+    node := self node: out
+    node receive: (Cluster
+      from: "n2"
+      to: "n1"
+      body: #{"type" => "gossip", "msg_id" => 4, "messages" => #(3, 1)}
+    )
+    ack := self line: 2 of: out
+    self assert: ack type equals: "gossip_ok"
+    self assert: ack dest equals: "n2"
+    node receive: (Cluster from: "c1" to: "n1" body: #{"type" => "read", "msg_id" => 3})
+    self assert: ((self line: 3 of: out) integersAt: "messages") equals: #(1, 3)
+
+  testTheHubIsEveryonesNeighbour =>
+    ids := #("n0", "n1", "n2", "n3")
+    self assert: (Broadcast neighboursOf: "n0" in: ids) equals: #("n1", "n2", "n3")
+    self assert: (Broadcast neighboursOf: "n3" in: ids) equals: #("n0")
+    self assert: (Broadcast neighboursOf: "n0" in: #("n0")) equals: #()
+
+  testAGossipRoundSendsWhatANeighbourLacks =>
+    out := LineBuffer spawn
+    node := self node: out
+    state := BroadcastState spawn
+    state add: #(1, 2) from: nil
+    Broadcast gossip: state from: node to: #("n2")
+    gossip := self line: 2 of: out
+    self assert: gossip type equals: "gossip"
+    self assert: gossip dest equals: "n2"
+    self assert: (gossip integersAt: "messages") equals: #(1, 2)
+    // Nothing new is on its way while that gossip waits for its ack.
+    Broadcast gossip: state from: node to: #("n2")
+    node receive: (Cluster
+      from: "n2"
+      to: "n1"
+      body: #{"type" => "gossip_ok", "in_reply_to" => gossip msgId}
+    )
+    self assert: node pendingCount equals: 0
+    // Acknowledged: the next round has nothing to send n2 but the new value.
+    state add: #(5) from: nil
+    Broadcast gossip: state from: node to: #("n2")
+    self assert: ((self line: 3 of: out) integersAt: "messages") equals: #(5)
+
+  testUnacknowledgedValuesGoAgain =>
+    state := BroadcastState spawn
+    state add: #(1, 2) from: nil
+    self assert: (state startGossipTo: "n2") equals: #(1, 2)
+    state add: #(3) from: nil
+    self assert: (state startGossipTo: "n2") equals: #(3)
+    state finishGossipTo: "n2" values: #(1, 2) delivered: false
+    state finishGossipTo: "n2" values: #(3) delivered: true
+    self assert: (state startGossipTo: "n2") equals: #(1, 2)
+
+  testWhatANeighbourSentIsNotSentBack =>
+    state := BroadcastState spawn
+    state add: #(1, 2) from: "n2"
+    state add: #(3) from: nil
+    self assert: (state startGossipTo: "n2") equals: #(3)
+    self assert: (state startGossipTo: "n3") equals: #(1, 2, 3)
+    self assert: state messages equals: #(1, 2, 3)
+    self assert: state size equals: 3

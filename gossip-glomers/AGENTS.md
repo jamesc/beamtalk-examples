@@ -10,7 +10,7 @@ and the results.
 gossip-glomers/
 ├── beamtalk.toml
 ├── run                     # ./run <challenge>: build, then maelstrom test with the challenge's parameters
-├── node                    # the --bin Maelstrom runs: beamtalk run $GG_CLASS main:
+├── node                    # the --bin Maelstrom runs: ./gossip_glomers $GG_CLASS $GG_ARGS
 ├── src/
 │   ├── types.bt            # Body (a message body), Handler
 │   ├── maelstrom_message.bt  # MaelstromMessage — one message, read from and written as a line
@@ -18,10 +18,14 @@ gossip-glomers/
 │   ├── rpc_error.bt        # RpcError — Maelstrom's error codes, and RPC timeouts
 │   ├── line_buffer.bt      # LineBuffer — output for tests (an Actor)
 │   ├── cluster.bt          # Cluster — the lines Maelstrom would send, for tests
+│   ├── gossip_glomers.bt   # GossipGlomers — the escript's entry: picks the challenge
 │   ├── echo.bt             # Echo — challenge 1
-│   └── unique_ids.bt       # UniqueIds — challenge 2
+│   ├── unique_ids.bt       # UniqueIds — challenge 2
+│   ├── broadcast.bt        # Broadcast — challenge 3 (3a–3e)
+│   └── broadcast_state.bt  # BroadcastState — what a broadcast node and its neighbours have (an Actor)
 └── test/
-    └── maelstrom_node_test.bt
+    ├── maelstrom_node_test.bt
+    └── broadcast_test.bt
 ```
 
 ## Rules for this package
@@ -29,7 +33,8 @@ gossip-glomers/
 - `beamtalk test` must pass with no JVM and no Maelstrom; Maelstrom runs
   only through `./run`, never from a test or from CI.
 - A challenge is an `Object` subclass with `class setUp: node` (register its
-  handlers, start its actors) and `class main:`. Its tests drive a node made
+  handlers, start its actors) and `class main:`, listed in
+  `GossipGlomers main:` and in `./run`. Its tests drive a node made
   with `MaelstromNode writingTo: aLineBuffer`.
 - The node's I/O works around runtime bugs (see the README, "Language gaps
   found"): read with `Console readLine` in a forked process, write through
