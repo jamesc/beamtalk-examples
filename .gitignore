@@ -1,0 +1,4 @@
+# Build outputs
+_build/
+*.beam
+*.core
