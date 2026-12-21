@@ -1,0 +1,60 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// KvStore — a client of one of Maelstrom's key-value services (`seq-kv`,
+/// `lin-kv`, `lww-kv`), through a node.
+///
+/// Each operation is an RPC from the node to the service, and answers
+/// `Result ok:` or `Result error:` with an `RpcError`: code 20 for a missing
+/// key, 22 for a compare-and-set that found another value, 0 for a timeout.
+///
+/// ## Examples
+/// ```beamtalk
+/// (KvStore seq: MaelstromNode spawn) service   // => "seq-kv"
+/// (KvStore lin: MaelstromNode spawn) service   // => "lin-kv"
+/// ```
+Value subclass: KvStore
+  /// The service's node id, such as `"seq-kv"`.
+  field: service :: String = "seq-kv"
+  /// The node that sends the RPCs.
+  field: node :: MaelstromNode
+
+  /// The sequentially consistent store, through `node`.
+  class seq: node :: MaelstromNode -> KvStore =>
+    self service: "seq-kv" node: node
+
+  /// The linearizable store, through `node`.
+  class lin: node :: MaelstromNode -> KvStore =>
+    self service: "lin-kv" node: node
+
+  /// The value of `key`.
+  read: key :: String -> Result(JsonValue, RpcError) =>
+    (self.node rpc: self.service body: #{"type" => "read", "key" => key})
+      map: [:body :: Body | body at: "value" ifAbsent: [nil]]
+
+  /// The value of `key`, or `default` if it has none.
+  read: key :: String ifAbsent: default :: JsonValue -> Result(JsonValue, RpcError) =>
+    result := self read: key
+    result match: [
+      Result error: e -> e isKeyDoesNotExist ifTrue: [Result ok: default] ifFalse: [result];
+      _ -> result
+    ]
+
+  /// Set `key` to `value`.
+  write: key :: String value: value :: JsonValue -> Result(Nil, RpcError) =>
+    (self.node rpc: self.service body: #{"type" => "write", "key" => key, "value" => value})
+      map: [:_ :: Body | nil]
+
+  /// Set `key` to `to` if it is `from`; with `create`, a missing key counts as `from`.
+  cas: key :: String
+      from: from :: JsonValue
+      to: to :: JsonValue
+      create: create :: Boolean -> Result(Nil, RpcError) =>
+    body := #{
+      "type" => "cas",
+      "key" => key,
+      "from" => from,
+      "to" => to,
+      "create_if_not_exists" => create
+    }
+    (self.node rpc: self.service body: body) map: [:_ :: Body | nil]

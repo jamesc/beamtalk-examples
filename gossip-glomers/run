@@ -38,9 +38,12 @@ case $challenge in
     class=Broadcast
     class_args=400
     args=(-w broadcast --node-count 25 --time-limit 20 --rate 100 --latency 100) ;;
+  counter)
+    class=GrowOnlyCounter
+    args=(-w g-counter --node-count 3 --rate 100 --time-limit 20 --nemesis partition) ;;
   *)
     echo "usage: ./run <challenge> [maelstrom args...]" >&2
-    echo "challenges: echo unique-ids broadcast-a broadcast-b broadcast-c broadcast-d broadcast-e" >&2
+    echo "challenges: echo unique-ids broadcast-a broadcast-b broadcast-c broadcast-d broadcast-e counter" >&2
     exit 2 ;;
 esac
 # One escript for every node: 25 `beamtalk run`s starting at once would each

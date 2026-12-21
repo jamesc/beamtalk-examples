@@ -21,6 +21,7 @@ the parameters from the challenge's page (see `./run`).
 | 3c. Fault-tolerant broadcast | `Broadcast` | as 3b, with partitions | 104/104 values read everywhere, none lost |
 | 3d. Efficient broadcast I | `Broadcast` (100 ms gossip) | `broadcast`, 25 nodes, 100 ops/s, 100 ms latency, 20 s | see below |
 | 3e. Efficient broadcast II | `Broadcast` (400 ms gossip) | as 3d | see below |
+| 4. Grow-only counter | `GrowOnlyCounter` | `g-counter`, 3 nodes, 100 ops/s, 20 s, partitions | 1,920/1,920 ops ok; every node's final read 1,256 |
 
 The efficiency challenges set targets for servers' messages per operation and
 for the latency of a broadcast value becoming visible on every node
@@ -37,8 +38,7 @@ In 3c the stable latencies are long (median 3.8 s, at most 14.8 s) because a
 value broadcast on one side of a partition reaches the other side only when it
 heals; the checker asks only that nothing is lost.
 
-The other challenges (grow-only counter, Kafka-style log, transactions) come in
-later changes.
+The other challenges (Kafka-style log, transactions) come in later changes.
 
 Machine: 4-core Linux container, OpenJDK 21, Maelstrom 0.2.4, Beamtalk
 `0.10.0-edge+d157944`.
@@ -65,6 +65,7 @@ Then, in this directory:
 ./run echo
 ./run unique-ids
 ./run broadcast-d                    # broadcast-a … broadcast-e for 3a … 3e
+./run counter
 ./run unique-ids --time-limit 5      # extra arguments go to `maelstrom test`
 ```
 
@@ -158,6 +159,25 @@ A node keeps the values it has seen in a `BroadcastState` actor and answers
 Each gossip RPC runs in its own process and blocks on its reply, while the
 `BroadcastState` actor serialises the bookkeeping; the round itself is three
 lines of straight-line code.
+
+### Grow-only counter
+
+Maelstrom's `seq-kv` holds the counter, and `KvStore` is its client (`read:`,
+`write:value:`, `cas:from:to:create:`, each an RPC answering a `Result`).
+
+- **One key per node.** A node keeps the sum of the deltas added to it under
+  its own id, in a `CounterShard` actor, and a read sums every node's key. Each
+  key has one writer, so nothing ever needs a compare-and-set or a retry on
+  conflict: it is a G-counter with `seq-kv` as the replication.
+- **Writes in order.** The shard is an actor, so its writes go out one at a
+  time: a later total is never overwritten by an earlier one, and a write that
+  fails is simply sent again (writing a total twice does no harm). `add_ok`
+  goes back once `seq-kv` holds the new total.
+- **A write before each read.** `seq-kv` may answer a read from a past state,
+  but a client never sees the store go back past one of its own writes, and a
+  write takes effect in the present. So a read first writes a fresh value to a
+  key of the node's own (`sync-n1`). Without that, a run ended with final
+  reads of 1,316, 1,316 and 1,315, and Maelstrom failed it.
 
 ## Language gaps found
 

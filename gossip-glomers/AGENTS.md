@@ -22,10 +22,14 @@ gossip-glomers/
 │   ├── echo.bt             # Echo — challenge 1
 │   ├── unique_ids.bt       # UniqueIds — challenge 2
 │   ├── broadcast.bt        # Broadcast — challenge 3 (3a–3e)
-│   └── broadcast_state.bt  # BroadcastState — what a broadcast node and its neighbours have (an Actor)
+│   ├── broadcast_state.bt  # BroadcastState — what a broadcast node and its neighbours have (an Actor)
+│   ├── kv_store.bt         # KvStore — a client of Maelstrom's seq-kv / lin-kv
+│   ├── grow_only_counter.bt  # GrowOnlyCounter — challenge 4
+│   └── counter_shard.bt    # CounterShard — one node's total, written to seq-kv (an Actor)
 └── test/
     ├── maelstrom_node_test.bt
-    └── broadcast_test.bt
+    ├── broadcast_test.bt
+    └── grow_only_counter_test.bt
 ```
 
 ## Rules for this package

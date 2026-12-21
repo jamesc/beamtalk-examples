@@ -1,0 +1,65 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// GrowOnlyCounter — challenge 4: a counter that clients add to on any
+/// node and read on any node, kept in Maelstrom's sequentially consistent
+/// `seq-kv`.
+///
+/// Each node keeps the sum of the deltas added to it in its own key (a
+/// `CounterShard`), and a read sums every node's key. Every key has one
+/// writer, so no write ever conflicts, and the counter's value is a sum of
+/// totals that only grow: a G-counter, with `seq-kv` as the replication.
+///
+/// `seq-kv` may answer a read from a past state. Writes, though, take
+/// effect in the present, and a client never sees the store go back past
+/// one of its own writes. So a read first writes a fresh value to a key of
+/// the node's own (`"sync-n1"`), which brings the node up to date, and then
+/// reads the totals.
+///
+/// ```bash
+/// ./run counter
+/// ```
+///
+/// ## Examples
+/// ```beamtalk
+/// GrowOnlyCounter syncKeyFor: "n1"   // => "sync-n1"
+/// ```
+Object subclass: GrowOnlyCounter
+
+  /// The entry point: a node on standard input and output.
+  class main: _args :: List(String) -> Nil =>
+    MaelstromNode serve: (self setUp: MaelstromNode spawn)
+
+  /// `node`, with the handlers of this challenge.
+  class setUp: node :: MaelstromNode -> MaelstromNode =>
+    store := KvStore seq: node
+    shard := CounterShard in: store
+    node
+      handle: "add"
+      with: [:msg :: MaelstromMessage |
+        (shard withTimeout: #infinity) add: (msg integerAt: "delta")
+        node reply: msg with: #{"type" => "add_ok"}
+      ]; handle: "read" with: [:msg :: MaelstromMessage |
+      node reply: msg with: #{"type" => "read_ok", "value" => (self valueIn: store on: node)}
+    ]
+    node
+
+  /// The key a node writes to bring itself up to date.
+  class syncKeyFor: id :: String -> String => "sync-{id}"
+
+  /// The counter's value: every node's total, read after bringing this
+  /// node up to date.
+  class valueIn: store :: KvStore on: node :: MaelstromNode -> Integer =>
+    (store write: (self syncKeyFor: node id) value: node nextMsgId) unwrap
+    node nodeIds
+      inject: 0
+      into: [:sum :: Integer :id :: String |
+        sum + (self integer: ((store read: id ifAbsent: 0) unwrap))
+      ]
+
+  /// `value` as an integer; 0 for anything else.
+  class integer: value :: JsonValue -> Integer =>
+    value match: [
+      n :: Integer -> n;
+      _ -> 0
+    ]

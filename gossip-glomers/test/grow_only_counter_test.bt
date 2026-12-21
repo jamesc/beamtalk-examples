@@ -1,0 +1,73 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+// BUnit tests for challenge 4, the grow-only counter. The test plays the
+// part of Maelstrom's seq-kv: it reads the node's requests to "seq-kv" from
+// the node's output and answers them.
+
+TestCase subclass: GrowOnlyCounterTest
+
+  /// A counter node `n1`, of `n1` and `n2`, past `init`.
+  node: out =>
+    node := GrowOnlyCounter setUp: (MaelstromNode writingTo: out)
+    node receive: (Cluster init: "n1" of: #("n1", "n2"))
+    out await: 1
+    node
+
+  line: index of: out =>
+    (MaelstromMessage parse: ((out await: index) at: index)) unwrap
+
+  /// Answer `request`, from seq-kv, with `body`.
+  answer: request to: node with: body =>
+    node
+      receive: (Cluster from: "seq-kv" to: "n1" body: (body at: "in_reply_to" put: request msgId))
+
+  testAnAddIsWrittenToTheNodesKey =>
+    out := LineBuffer spawn
+    node := self node: out
+    node
+      receive: (Cluster from: "c1" to: "n1" body: #{"type" => "add", "msg_id" => 1, "delta" => 5})
+    write := self line: 2 of: out
+    self assert: write dest equals: "seq-kv"
+    self assert: write type equals: "write"
+    self assert: (write stringAt: "key") equals: "n1"
+    self assert: (write integerAt: "value") equals: 5
+    self answer: write to: node with: #{"type" => "write_ok"}
+    self assert: (self line: 3 of: out) type equals: "add_ok"
+    // The next add writes the new total.
+    node
+      receive: (Cluster from: "c1" to: "n1" body: #{"type" => "add", "msg_id" => 2, "delta" => 3})
+    self assert: ((self line: 4 of: out) integerAt: "value") equals: 8
+
+  testAFailedWriteIsSentAgain =>
+    out := LineBuffer spawn
+    node := self node: out
+    node
+      receive: (Cluster from: "c1" to: "n1" body: #{"type" => "add", "msg_id" => 1, "delta" => 5})
+    first := self line: 2 of: out
+    self answer: first to: node with: (RpcError crash: "busy") asBody
+    second := self line: 3 of: out
+    self assert: second type equals: "write"
+    self assert: (second integerAt: "value") equals: 5
+    self answer: second to: node with: #{"type" => "write_ok"}
+    self assert: (self line: 4 of: out) type equals: "add_ok"
+
+  testAReadSyncsThenSumsEveryNode =>
+    out := LineBuffer spawn
+    node := self node: out
+    node receive: (Cluster from: "c1" to: "n1" body: #{"type" => "read", "msg_id" => 1})
+    sync := self line: 2 of: out
+    self assert: sync type equals: "write"
+    self assert: (sync stringAt: "key") equals: "sync-n1"
+    self answer: sync to: node with: #{"type" => "write_ok"}
+    readN1 := self line: 3 of: out
+    self assert: readN1 type equals: "read"
+    self assert: (readN1 stringAt: "key") equals: "n1"
+    self answer: readN1 to: node with: #{"type" => "read_ok", "value" => 4}
+    readN2 := self line: 4 of: out
+    self assert: (readN2 stringAt: "key") equals: "n2"
+    // n2 has never written: a missing key counts as 0.
+    self answer: readN2 to: node with: (RpcError keyDoesNotExist: "n2") asBody
+    answer := self line: 5 of: out
+    self assert: answer type equals: "read_ok"
+    self assert: (answer integerAt: "value") equals: 4

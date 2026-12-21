@@ -1,0 +1,40 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// CounterShard — one node's part of a grow-only counter: the sum of the
+/// deltas added on that node, kept in `seq-kv` under the node's id.
+///
+/// Only its own node writes a shard's key, so there is nothing to
+/// compare-and-set: the shard adds a delta to its total and writes the new
+/// total. It is an actor, so its writes go out one at a time, in order, and
+/// a later total is never overwritten by an earlier one. A write that fails
+/// or times out is sent again: writing a total twice does no harm.
+///
+/// ## Examples
+/// ```beamtalk
+/// CounterShard retryDelay   // => 50
+/// ```
+Actor subclass: CounterShard
+  /// Where the total is kept, through the node whose shard this is.
+  late state: store :: KvStore
+  /// The sum of the deltas added here.
+  state: total :: Integer = 0
+
+  /// The shard of the node that `store` sends through, kept in `store`
+  /// under that node's id.
+  class in: store :: KvStore -> CounterShard =>
+    self spawnWith: #{#store => store}
+
+  /// How long to wait before writing again after a failed write, in ms.
+  class retryDelay -> Integer => 50
+
+  /// Add `delta`, and answer the new total once `seq-kv` holds it.
+  add: delta :: Integer -> Integer =>
+    self.total := self.total + delta
+    key := self.store node id
+    [(self.store write: key value: self.total) isOk]
+      whileFalse: [Timer sleep: CounterShard retryDelay]
+    self.total
+
+  /// The sum of the deltas added here.
+  total -> Integer => self.total
