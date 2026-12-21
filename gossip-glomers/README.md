@@ -62,7 +62,7 @@ Transactions answer at once from the node's own store, so their latency is
 local: a median of 0.9–1.0 ms in 6a, 6b and 6c, with a p99 of 3.6, 8.5 and
 6.0 ms. Messages between servers per op were 0, 8.8 and 1.5. That count
 depends on how long the nemesis keeps the nodes apart, because a `replicate`
-is sent again every second until it is acknowledged.
+that times out is sent again until it is acknowledged.
 
 Machine: 4-core Linux container, OpenJDK 21, Maelstrom 0.2.4, Beamtalk
 `0.10.0-edge+d157944`.
@@ -240,7 +240,10 @@ Total availability means a node must answer through any partition, so it
 cannot wait for any other node. Each node keeps every register in a
 `TxnStore` actor, runs a transaction there and answers at once. Then it
 sends the transaction's writes, as one `replicate` message, to every other
-node, sending it again each second until that node acknowledges it.
+node. A `replicate` that times out (no acknowledgement within a second) is
+sent again after 100 ms, until that node acknowledges it. A definite error
+reply means the other node cannot apply it, so it is logged and dropped
+rather than sent again.
 
 - **Atomic.** A transaction, local or replicated, runs inside the store
   actor, so nothing sees it half done. That rules out intermediate reads

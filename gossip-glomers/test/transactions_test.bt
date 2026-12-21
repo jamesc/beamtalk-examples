@@ -64,6 +64,40 @@ TestCase subclass: TransactionsTest
       body: #{"type" => "replicate_ok", "in_reply_to" => sent msgId}
     )
 
+  testAReplicateThatTimesOutIsSentAgain =>
+    out := LineBuffer spawn
+    node := self node: out
+    body := #{"type" => "replicate", "stamp" => 100, "writes" => #(#(3, 9))}
+    [Transactions send: body to: "n1" from: node timeout: 50] fork
+    first := self line: 2 of: out
+    // No answer: after the timeout and the retry delay it goes again.
+    second := self line: 3 of: out
+    self assert: second type equals: "replicate"
+    self assert: (second integerAt: "stamp") equals: 100
+    self assert: second msgId > first msgId
+    node receive: (Cluster
+      from: "n1"
+      to: "n0"
+      body: #{"type" => "replicate_ok", "in_reply_to" => second msgId}
+    )
+    Timer sleep: 400
+    self assert: out lines size equals: 3
+
+  testAReplicateRefusedWithAnErrorIsDropped =>
+    out := LineBuffer spawn
+    node := self node: out
+    body := #{"type" => "replicate", "stamp" => 100, "writes" => #(#(3, 9))}
+    [Transactions send: body to: "n1" from: node timeout: 50] fork
+    sent := self line: 2 of: out
+    node receive: (Cluster
+      from: "n1"
+      to: "n0"
+      body: ((RpcError crash: "bad writes") asBody at: "in_reply_to" put: sent msgId)
+    )
+    // Longer than the timeout and the retry delay: nothing is sent again.
+    Timer sleep: 400
+    self assert: out lines size equals: 2
+
   testAReplicatedWriteIsRead =>
     out := LineBuffer spawn
     node := self node: out

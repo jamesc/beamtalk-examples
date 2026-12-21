@@ -6,8 +6,9 @@
 ///
 /// A node runs each `txn` on its own `TxnStore` and answers at once, so it
 /// stays available through any partition. Then it sends the transaction's
-/// writes and stamp to every other node as one `replicate` message, and
-/// sends it again until that node acknowledges it. A node applies a
+/// writes and stamp to every other node as one `replicate` message. It
+/// sends that again after each timeout until the node acknowledges it, and
+/// drops it on a definite error reply. A node applies a
 /// `replicate` whole, inside its store, keeping each key's latest write.
 /// Sending one twice does no harm.
 ///
@@ -57,7 +58,29 @@ Object subclass: Transactions
     node peers do: [:peer :: String | [Transactions send: body to: peer from: node] fork]
     nil
 
+  /// How long to wait before sending a `replicate` again after a timeout,
+  /// in ms.
+  class retryDelay -> Integer => 100
+
   /// Send `body` to `peer` until it acknowledges it.
   class send: body :: Body to: peer :: String from: node :: MaelstromNode -> Nil =>
-    [(node rpc: peer body: body timeout: Transactions replicateTimeout) isOk] whileFalse: [nil]
+    self send: body to: peer from: node timeout: self replicateTimeout
+
+  /// Send `body` to `peer`, waiting `ms` for its acknowledgement. A timeout
+  /// (a partition, or a lost message) sends it again after `retryDelay`. A
+  /// definite error reply means `peer` cannot apply it; sending it again
+  /// would only fail again, so it is logged and dropped.
+  class send: body :: Body
+      to: peer :: String
+      from: node :: MaelstromNode
+      timeout: ms :: Integer -> Nil =>
+    (node rpc: peer body: body timeout: ms) match: [
+      Result error: e -> e isTimeout
+        ifTrue: [
+          Timer sleep: Transactions retryDelay
+          Transactions send: body to: peer from: node timeout: ms
+        ]
+        ifFalse: [node log: "dropping a replicate to {peer}: {e text}"];
+      _ -> nil
+    ]
     nil
