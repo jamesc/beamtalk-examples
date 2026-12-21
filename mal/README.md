@@ -104,14 +104,13 @@ tokens (`#("(" | rest)`, `#("~@" | rest)`, …).
 ### Special forms without `super`
 
 Each step adds special forms, so the obvious design is for each step to
-override `eval:in:`, handle its own forms and send the rest to `super`. A
-`super` send costs about five times a self-send, though, and by step A every
-evaluation would make nine of them. Instead `Step2Eval` names every special
-form MAL will have, in one `match:` on the symbol's name, and sends each to a
-method of its own (`evalIf:in:`, `evalTry:in:`, …). Until its step, a form's
-method treats it as an ordinary call; the step that adds the form overrides
-the method. Together with running the evaluator as a `Value` (below), that
-made it about 2.6 times faster.
+override `eval:in:`, handle its own forms and send the rest to `super`; by
+step A every evaluation would pass through nine of them. Instead `Step2Eval`
+names every special form MAL will have, in one `match:` on the symbol's name,
+and sends each to a method of its own (`evalIf:in:`, `evalTry:in:`, …). Until
+its step, a form's method treats it as an ordinary call; the step that adds
+the form overrides the method. That puts every special form in one place and
+dispatches each evaluation with one `match:`.
 
 ### Proper tail calls
 
@@ -168,28 +167,9 @@ upstream's Python one on the same machine. `perf1.mal` and `perf2.mal` take
 2 ms and 7 ms. Starting a session takes about 2 seconds, most of it starting
 the BEAM and the compiled package.
 
-## Language issues found
+## Rules that shaped the code
 
-Each of these was hit while writing this, and is filed:
-
-- **Command-line arguments arrive as binaries, not `String`.** `main:` is
-  declared to take `List(String)`, but `++` on an argument fails with
-  "Type error in 'string_to_binary'". `Step0Repl class>>main:` converts each
-  one with `asStringUnchecked`. Filed as BT-6569; the conversion can go once
-  it is fixed.
-- **`super` sends cost about five times a self-send**, in `Value` and
-  `Actor` classes alike (about 0.75 µs against 0.13 µs on an actor and
-  0.035 µs on a value). That shaped the special-form dispatch above. Filed
-  as BT-6570; the dispatch is worth keeping either way, as it puts every
-  special form in one place.
-- **An `Error` subclass's instance methods are not understood by the
-  exceptions it raises.** `MyErr signal: "x"` raises an exception whose
-  class is `MyErr`, but `e respondsTo: #extra` is false for a method `extra`
-  that `MyErr` defines. So `MalThrown` carries its value as the exception's
-  `reason` (`signal:reason:`), not in a method of its own. Filed as
-  BT-6571; once it is fixed, `MalThrown` can have a `value` method.
-
-And some rules that shaped the code without being bugs:
+Some language rules shaped the code without being bugs:
 
 - A `match:` arm holds one expression, and a `when:` guard may not send
   messages, so longer cases became methods of their own.

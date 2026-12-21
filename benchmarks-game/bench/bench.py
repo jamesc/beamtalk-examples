@@ -7,7 +7,9 @@
 
 Every number is wall-clock for one OS process with its stdout discarded, minus
 the wall-clock of a do-nothing program started the same way (VM start-up and
-code loading), best of N runs. Beamtalk is built and run with `--optimize`
+code loading), best of N runs. Each program runs twice per language: on every
+core, and on one (`ERL_FLAGS="+S 1"`, one scheduler), so the table shows both
+how much each side gains from parallelism and a like-for-like one-core ratio. Beamtalk is built and run with `--optimize`
 (release-speed code), as the Erlang programs are, so the comparison is
 like for like. Nothing here runs in CI.
 """
@@ -29,7 +31,7 @@ WORK = PKG / "_build" / "bench"
 # (the Game's own input; hours for most Beamtalk ports).
 PROGRAMS = {
     "binary-trees": ("BinaryTrees", "binarytrees", dict(smoke=10, default=20, game=21), False),
-    "fannkuch-redux": ("FannkuchRedux", "fannkuchredux", dict(smoke=7, default=10, game=12), False),
+    "fannkuch-redux": ("FannkuchRedux", "fannkuchredux", dict(smoke=7, default=11, game=12), False),
     "fasta": ("Fasta", "fasta", dict(smoke=1000, default=1_000_000, game=25_000_000), False),
     "k-nucleotide": ("KNucleotide", "knucleotide", dict(smoke=1000, default=250_000, game=25_000_000), True),
     "mandelbrot": ("Mandelbrot", "mandelbrot", dict(smoke=200, default=2000, game=16000), False),
@@ -41,25 +43,32 @@ PROGRAMS = {
 }
 
 
-def run(cmd, stdin=None, **kw):
+ONE_CORE = {**os.environ, "ERL_FLAGS": "+S 1"}
+
+
+def run(cmd, stdin=None, env=None):
     t = time.perf_counter()
     with open(os.devnull, "wb") as null:
-        r = subprocess.run(cmd, stdin=stdin, stdout=null, stderr=subprocess.PIPE, cwd=PKG, **kw)
+        r = subprocess.run(cmd, stdin=stdin, stdout=null, stderr=subprocess.PIPE, cwd=PKG, env=env)
     elapsed = time.perf_counter() - t
     if r.returncode != 0:
         sys.exit(f"failed: {' '.join(map(str, cmd))}\n{r.stderr.decode()[-2000:]}")
     return elapsed
 
 
-def best(cmd, runs, stdin_path=None):
+def best(cmd, runs, stdin_path=None, env=None):
     times = []
     for _ in range(runs):
         if stdin_path:
             with open(stdin_path, "rb") as f:
-                times.append(run(cmd, stdin=f))
+                times.append(run(cmd, stdin=f, env=env))
         else:
-            times.append(run(cmd))
+            times.append(run(cmd, env=env))
     return min(times)
+
+
+def ratio(a, b):
+    return f"{a / b:.1f}x" if b >= 0.05 else "n/a"
 
 
 def main():
@@ -75,8 +84,12 @@ def main():
     subprocess.run(["erlc", "-o", str(ebin), *map(str, (PKG / "reference/erlang").glob("*.erl"))],
                    check=True, stderr=subprocess.DEVNULL)
 
-    base_bt = best(["beamtalk", "run", "--optimize", "Baseline", "main:"], args.runs)
-    base_erl = best(["erl", "-noshell", "-pa", str(ebin), "-eval", "halt()."], args.runs)
+    bt_base_cmd = ["beamtalk", "run", "--optimize", "Baseline", "main:"]
+    erl_base_cmd = ["erl", "-noshell", "-pa", str(ebin), "-eval", "halt()."]
+    base_bt = best(bt_base_cmd, args.runs)
+    base_erl = best(erl_base_cmd, args.runs)
+    base_bt1 = best(bt_base_cmd, args.runs, env=ONE_CORE)
+    base_erl1 = best(erl_base_cmd, args.runs, env=ONE_CORE)
 
     otp = subprocess.run(["erl", "-noshell", "-eval",
                           'io:format("~s",[erlang:system_info(otp_release)]),halt().'],
@@ -88,9 +101,11 @@ def main():
         pass
     print(f"Beamtalk profile: --optimize")
     print(f"Machine: {cpu}, {os.cpu_count()} cores, {platform.system()} {platform.release()}; OTP {otp}")
-    print(f"Start-up subtracted: Beamtalk {base_bt:.2f}s, Erlang {base_erl:.2f}s\n")
-    print("| Program | Input | Beamtalk | Erlang | Beamtalk / Erlang |")
-    print("|---|---|---|---|---|")
+    print(f"Start-up subtracted: Beamtalk {base_bt:.2f}s ({base_bt1:.2f}s on one core), "
+          f"Erlang {base_erl:.2f}s ({base_erl1:.2f}s on one core)\n")
+    print("| Program | Input | Beamtalk | Beamtalk 1 core | Erlang | Erlang 1 core "
+          "| Beamtalk / Erlang | Beamtalk / Erlang, 1 core | Beamtalk speed-up | Erlang speed-up |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
 
     with tempfile.TemporaryDirectory() as tmp:
         for name in args.programs:
@@ -102,12 +117,16 @@ def main():
                 with open(stdin_path, "wb") as f:
                     subprocess.run(["erl", "-noshell", "-pa", str(ebin), "-eval",
                                     f'fasta:main(["{n}"]), halt().'], stdout=f, check=True)
-            bt = best(["beamtalk", "run", "--optimize", cls, "main:", str(n)], args.runs, stdin_path) - base_bt
+            bt_cmd = ["beamtalk", "run", "--optimize", cls, "main:", str(n)]
             earg = '["x"]' if emod == "revcomp" else ('[]' if wants_stdin else f'["{n}"]')
-            er = best(["erl", "-noshell", "-pa", str(ebin), "-eval", f"{emod}:main({earg}), halt()."],
-                      args.runs, stdin_path) - base_erl
-            ratio = f"{bt / er:.1f}x" if er >= 0.05 else "n/a (too fast to time)"
-            print(f"| {name} | {n:,} | {bt:.2f}s | {er:.2f}s | {ratio} |", flush=True)
+            erl_cmd = ["erl", "-noshell", "-pa", str(ebin), "-eval", f"{emod}:main({earg}), halt()."]
+            bt = best(bt_cmd, args.runs, stdin_path) - base_bt
+            bt1 = best(bt_cmd, args.runs, stdin_path, env=ONE_CORE) - base_bt1
+            er = best(erl_cmd, args.runs, stdin_path) - base_erl
+            er1 = best(erl_cmd, args.runs, stdin_path, env=ONE_CORE) - base_erl1
+            print(f"| {name} | {n:,} | {bt:.2f}s | {bt1:.2f}s | {er:.2f}s | {er1:.2f}s "
+                  f"| {ratio(bt, er)} | {ratio(bt1, er1)} | {ratio(bt1, bt)} | {ratio(er1, er)} |",
+                  flush=True)
 
 
 if __name__ == "__main__":

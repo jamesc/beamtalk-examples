@@ -45,12 +45,12 @@ Value subclass: Mandelbrot
   /// The whole PBM file for an `n` x `n` image.
   class render: n :: Integer -> Binary =>
     header := "P4\n" ++ n printString ++ " " ++ n printString ++ "\n"
-    rows := (0 to: n - 1) asList collect: [:y | Binary fromBytes: (self row: y size: n)]
+    // One process per row, as the Game's Erlang program does.
+    workers := (0 to: n - 1) asList collect: [:y | [Binary fromBytes: (self row: y size: n)]]
+    rows := (Parallel all: workers) collect: [:r | r unwrap]
     parts :: List := #(header)
     Binary fromIolist: parts ++ rows
 
-  /// Console writes text, so the bitmap's raw bytes go out through Erlang's
-  /// `file:write/2` on standard output.
+  /// Writes the bitmap's raw bytes to standard output.
   class main: args :: List(String) -> Nil =>
-    (Erlang file) write: #standard_io bytes: (self render: args first asStringUnchecked asInteger)
-    nil
+    Console writeBytes: (self render: args first asInteger)

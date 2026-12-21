@@ -24,16 +24,17 @@ Value subclass: BinaryTrees
     out := "stretch tree of depth " ++ stretch printString ++ "\t check: "
       ++ (self check: (self bottomUp: stretch)) printString ++ "\n"
     longLived := self bottomUp: maxDepth
-    self minDepth
-      to: maxDepth
-      by: 2
-      do: [:d |
+    // One process per depth, as the Game's Erlang program does with rpc:pmap.
+    workers := (self minDepth to: maxDepth by: 2) asList collect: [:d |
+      [
         iterations := 1 bitShift: maxDepth - d + self minDepth
-        out := out ++ iterations printString ++ "\t trees of depth " ++ d printString
-          ++ "\t check: " ++ (self sumChecks: iterations depth: d) printString ++ "\n"
+        iterations printString ++ "\t trees of depth " ++ d printString ++ "\t check: "
+          ++ (self sumChecks: iterations depth: d) printString ++ "\n"
       ]
+    ]
+    out := out ++ (String fromIolist: ((Parallel all: workers) collect: [:r | r unwrap]))
     out ++ "long lived tree of depth " ++ maxDepth printString ++ "\t check: "
       ++ (self check: longLived) printString ++ "\n"
 
   class main: args :: List(String) -> Nil =>
-    Console print: (self report: args first asStringUnchecked asInteger)
+    Console print: (self report: args first asInteger)

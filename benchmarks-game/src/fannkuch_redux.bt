@@ -22,19 +22,25 @@ Value subclass: FannkuchRedux
   class factorial: n :: Integer -> Integer =>
     n < 2 ifTrue: [1] ifFalse: [n * (self factorial: n - 1)]
 
-  class report: n :: Integer -> String =>
-    perm := (1 to: n) asList
-    counts := Array withAll: ((1 to: n) asList collect: [:i | i + 1])
-    total := self factorial: n
-    index := 0
+  /// The checksum and maximum flips of `size` consecutive permutations,
+  /// starting at the `start`-th one, as `{checksum, maxFlips}`. `perm` and
+  /// `counts` are the generator's state at `start`.
+  class run: perm0 :: List
+      counts: counts0 :: Array
+      from: start :: Integer
+      size: size :: Integer -> Tuple =>
+    perm := perm0
+    counts := counts0
+    index := start
+    last := start + size
     maxFlips := 0
     checksum := 0
-    [index < total] whileTrue: [
+    [index < last] whileTrue: [
       flips := self flips: perm
       flips > maxFlips ifTrue: [maxFlips := flips]
       index isEven ifTrue: [checksum := checksum + flips] ifFalse: [checksum := checksum - flips]
       index := index + 1
-      index < total ifTrue: [
+      index < last ifTrue: [
         r := 1
         done := false
         [done] whileFalse: [
@@ -52,8 +58,35 @@ Value subclass: FannkuchRedux
         ]
       ]
     ]
+    {checksum, maxFlips}
+
+  /// As the Game's Erlang program does, splits the n! permutations into n
+  /// runs of (n - 1)!, one per first rotation of 1..n, and runs them in
+  /// parallel.
+  class report: n :: Integer -> String =>
+    // One element has one permutation and no flips; as in the Game's Erlang program.
+    n < 2 ifTrue: [^"0\nPfannkuchen(" ++ n printString ++ ") = 0\n"]
+    chunk := self factorial: n - 1
+    start := (1 to: n) asList
+    counts := Array withAll: ((1 to: n) asList collect: [:i | i + 1])
+    workers := (0 to: n - 1) asList collect: [:k |
+      [
+        self
+          run: (start drop: k) ++ (start take: k)
+          counts: (counts at: n - 1 put: n - k)
+          from: k * chunk
+          size: chunk
+      ]
+    ]
+    results := (Parallel all: workers) collect: [:r | r unwrap]
+    checksum := 0
+    maxFlips := 0
+    results do: [:r |
+      checksum := checksum + (r at: 1)
+      (r at: 2) > maxFlips ifTrue: [maxFlips := r at: 2]
+    ]
     checksum printString ++ "\nPfannkuchen(" ++ n printString ++ ") = " ++ maxFlips printString
       ++ "\n"
 
   class main: args :: List(String) -> Nil =>
-    Console print: (self report: args first asStringUnchecked asInteger)
+    Console print: (self report: args first asInteger)

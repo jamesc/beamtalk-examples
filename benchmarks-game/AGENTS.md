@@ -25,13 +25,16 @@ benchmarks-game/
 
 ## Rules for this package
 
-- Programs are idiomatic Beamtalk with no FFI for the work itself. The only FFI is
-  `file:write/2` in `Mandelbrot main:`, because `Console` writes text, not raw bytes.
+- Programs are idiomatic Beamtalk with no FFI. Mandelbrot's raw bitmap goes out
+  through `Console writeBytes:`.
 - A test checks each program's output for the Game's small input against the Game's
   published expected output (or its md5 when it is large or binary). Keep them small:
   CI runs `beamtalk test` here and nothing else.
-- Gather output pieces in a List and join once with `String fromIolist:`;
-  `text := text ++ piece` in a loop is quadratic (see the README's hot spots).
+- Where the Game's Erlang program is parallel, the port fans out the same way with
+  `Parallel all:` (blocks, then `collect: [:r | r unwrap]`). `parallelCollect:` types
+  its result as the receiver's element type (BT-6627), so use it only when the block
+  answers the same type as the elements.
+- Gather output pieces in a List and join once with `String fromIolist:`.
 - `reference/erlang` is copied from the Game and stays unchanged. It is under the Game's
   3-clause BSD license (`reference/LICENSE`). The Game's current site has no Elixir
   programs, so there is no Elixir column.

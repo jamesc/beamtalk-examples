@@ -49,18 +49,26 @@ Value subclass: Revcomp
 
   class report: input :: String -> String =>
     table := self complements
-    out := #()
+    // Gather the headers and the sections, then reverse every section in its
+    // own process.
+    headers := #()
+    sections := #()
     sequence := #()
     input lines do: [:line |
       (line startsWith: ">")
         ifTrue: [
-          out := #("\n", line, (self wrap: (String fromIolist: sequence reversed) table: table))
-            ++ out
+          sections := #((String fromIolist: sequence reversed)) ++ sections
+          headers := #(line) ++ headers
           sequence := #()
         ]
         ifFalse: [sequence := #(line) ++ sequence]
     ]
-    out := #((self wrap: (String fromIolist: sequence reversed) table: table)) ++ out
+    sections := (#((String fromIolist: sequence reversed)) ++ sections) reversed
+    workers := sections collect: [:s | [self wrap: s table: table]]
+    wrapped := (Parallel all: workers) collect: [:r | r unwrap]
+    headers := headers reversed
+    out := #(wrapped first)
+    1 to: headers size do: [:i | out := #((wrapped at: i + 1), "\n", (headers at: i)) ++ out]
     String fromIolist: out reversed
 
   class main: _args :: List(String) -> Nil =>

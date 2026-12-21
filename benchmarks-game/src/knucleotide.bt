@@ -35,10 +35,15 @@ Value subclass: KNucleotide
 
   class report: input :: String -> String =>
     seq := FastaInput sequenceThree: input
-    (self frequencies: seq k: 1) ++ "\n" ++ (self frequencies: seq k: 2) ++ "\n"
-      ++ (self occurrences: "GGT" in: seq) ++ (self occurrences: "GGTA" in: seq)
-      ++ (self occurrences: "GGTATT" in: seq) ++ (self occurrences: "GGTATTTTAATT" in: seq)
-      ++ (self occurrences: "GGTATTTTAATTTATAGT" in: seq)
+    names := #("GGT", "GGTA", "GGTATT", "GGTATTTTAATT", "GGTATTTTAATTTATAGT")
+    // Each of the seven counts in its own process; `seq` is one shared binary,
+    // so the workers do not copy it.
+    workers :: List(Block) := #(
+      [(self frequencies: seq k: 1) ++ "\n"],
+      [(self frequencies: seq k: 2) ++ "\n"]
+    )
+    workers := workers ++ (names collect: [:name | [self occurrences: name in: seq]])
+    String fromIolist: ((Parallel all: workers) collect: [:r | r unwrap])
 
   class main: _args :: List(String) -> Nil =>
     Console print: (self report: FastaInput readStdin)

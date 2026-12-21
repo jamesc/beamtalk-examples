@@ -29,17 +29,22 @@ Value subclass: RegexRedux
     second := sections at: 2
     first := sections at: 3
     searched := second ++ third
-    out := ""
-    self variants do: [:pattern |
-      count := (searched allMatches: "(?i)" ++ pattern) size
-      out := out ++ pattern ++ " " ++ count printString ++ "\n"
+    // The nine counts and the chain of rewrites each run in their own
+    // process, as in the Game's Erlang program.
+    counters := self variants collect: [:pattern |
+      [pattern ++ " " ++ (searched allMatches: "(?i)" ++ pattern) size printString ++ "\n"]
     ]
-    rewritten := searched
-    self substitutions
-      do: [:sub | rewritten := rewritten replaceAllRegex: "(?i)" ++ (sub at: 1) with: (sub at: 2)]
+    rewriter := [
+      rewritten := searched
+      self substitutions
+        do: [:sub | rewritten := rewritten replaceAllRegex: "(?i)" ++ (sub at: 1) with: (sub at: 2)]
+      rewritten size printString
+    ]
+    results := (Parallel all: counters ++ #(rewriter)) collect: [:r | r unwrap]
+    rewrittenSize := results last asInteger
     total := first size + searched size
-    out ++ "\n" ++ input size printString ++ "\n" ++ total printString ++ "\n"
-      ++ (first size + rewritten size) printString ++ "\n"
+    (String fromIolist: (results take: results size - 1)) ++ "\n" ++ input size printString ++ "\n"
+      ++ total printString ++ "\n" ++ (first size + rewrittenSize) printString ++ "\n"
 
   class main: _args :: List(String) -> Nil =>
     Console print: (self report: FastaInput readStdin)

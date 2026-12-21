@@ -5,3 +5,6 @@ TestCase subclass: FannkuchReduxTest
 
   testSmall =>
     self assert: (FannkuchRedux report: 7) equals: "228\nPfannkuchen(7) = 16\n"
+
+  testOneElement =>
+    self assert: (FannkuchRedux report: 1) equals: "0\nPfannkuchen(1) = 0\n"

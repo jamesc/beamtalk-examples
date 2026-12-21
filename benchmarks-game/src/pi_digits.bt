@@ -36,4 +36,4 @@ Value subclass: PiDigits
       ifFalse: [out ++ (line padRight: 10) ++ "\t:" ++ count printString ++ "\n"]
 
   class main: args :: List(String) -> Nil =>
-    Console print: (self report: args first asStringUnchecked asInteger)
+    Console print: (self report: args first asInteger)
