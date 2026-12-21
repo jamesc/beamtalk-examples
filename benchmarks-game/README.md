@@ -33,21 +33,37 @@ Machine: Intel Xeon (virtualised), 4 cores, Linux 6.18, OTP 28,
 Beamtalk 0.10.0 (edge). Beamtalk is built and run with `--optimize` (release-speed
 code, as the Erlang programs are; the default dev profile is slower). Each time is the wall clock of one OS process with its
 output discarded, minus the wall clock of a program that does nothing, started the
-same way (VM start-up and loading the code: 1.42 s Beamtalk, 0.18 s Erlang), best of two runs (`--runs 2`; the script defaults to 3). Run it yourself with `just bench` (about ten
+same way (VM start-up and loading the code: 1.23 s Beamtalk, 0.19 s Erlang), best of two runs (`--runs 2`; the script defaults to 3). Run it yourself with `just bench` (about ten
 minutes) or `just bench smoke` (under a minute).
 
 | Program | Input | Beamtalk | Erlang | Beamtalk / Erlang |
 |---|---|---|---|---|
-| binary-trees | 20 | 20.52s | 2.28s | 9.0x |
-| fannkuch-redux | 10 | 4.24s | 0.59s | 7.1x |
-| fasta | 1,000,000 | 5.19s | 1.77s | 2.9x |
-| k-nucleotide | 250,000 | 6.99s | 0.56s | 12.6x |
-| mandelbrot | 2,000 | 8.39s | 0.48s | 17.6x |
-| n-body | 1,000,000 | 17.52s | 0.90s | 19.5x |
-| pidigits | 10,000 | 1.68s | 1.94s | 0.9x |
-| regex-redux | 500,000 | 2.17s | 1.28s | 1.7x |
-| reverse-complement | 250,000 | 1.81s | 0.18s | 10.3x |
-| spectral-norm | 2,000 | 10.97s | 5.52s | 2.0x |
+| binary-trees | 20 | 15.67s | 1.78s | 8.8x |
+| fannkuch-redux | 10 | 5.90s | 0.34s | 17.5x |
+| fasta | 1,000,000 | 5.09s | 2.21s | 2.3x |
+| k-nucleotide | 250,000 | 9.58s | 0.88s | 10.8x |
+| mandelbrot | 2,000 | 12.62s | 0.88s | 14.4x |
+| n-body | 1,000,000 | 12.12s | 1.34s | 9.0x |
+| pidigits | 10,000 | 3.18s | 2.70s | 1.2x |
+| regex-redux | 500,000 | 4.10s | 1.94s | 2.1x |
+| reverse-complement | 250,000 | 3.12s | 0.31s | 10.2x |
+| spectral-norm | 2,000 | 15.05s | 8.27s | 1.8x |
+
+**Element types (ADR 0166, BT-6610).** The ports now declare what their lists hold
+(`List(Body)` in n-body, `List(Tuple)` in fasta, `List(Integer)`, `List(String)` and
+typed return types elsewhere), so sends on list elements compile to guarded direct
+calls instead of `beamtalk_primitive:send`. The dynamic-site report
+(`BEAMTALK_CODEGEN_DIAGNOSTICS=1 beamtalk build --optimize`) went from 52 dynamic
+sends to 11, all of them builtin selectors on `String`/`Boolean`. Before and after,
+measured back to back in the same session (`--runs 2`, `--optimize`):
+
+| Program | Before | After |
+|---|---|---|
+| n-body | 27.57s (20.4x) | 12.12s (9.0x) |
+| fasta | 6.70s (3.0x) | 5.09s (2.3x) |
+| the other eight | within about ±15% either way (noise) | see table above |
+
+The other programs did not move beyond run-to-run noise (this machine is shared).
 
 The machine is shared and virtualised, so the small Erlang times move by tens of
 percent between sessions (binary-trees' Erlang time was 1.28 s in an earlier run);
@@ -98,7 +114,7 @@ filed as BT-6580, BT-6581 and BT-6582 and are not fixed here.
    `Dictionary at:put:` / `at:ifAbsent:` on a block parameter or an `at:` result go
    through `beamtalk_primitive:send`, `module_for_value` and the class's
    `dispatch/3`: roughly a quarter to a third of fasta and of k-nucleotide.
-4. **Value accessors are dynamic sends in n-body** (BT-6582). `o x`, `o mass` inside
+4. **Value accessors were dynamic sends in n-body** (BT-6582; fixed by `List(Body)`, see above). `o x`, `o mass` inside
    `bodies do: [:o | ...]` cost `beamtalk_primitive:send`,
    `beamtalk_class_derived_cache:generation/0`, `persistent_term:get/2` and
    `atomics:get/2` each time: about 25% of the run, on top of the arithmetic.

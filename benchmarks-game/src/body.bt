@@ -12,7 +12,7 @@ Value subclass: Body
   field: mass :: Float = 0.0
 
   /// This body after `dt`, pulled by every other body in `bodies`.
-  pulledBy: bodies :: List dt: dt :: Float -> Body =>
+  pulledBy: bodies :: List(Body) dt: dt :: Float -> Body =>
     nvx := self vx
     nvy := self vy
     nvz := self vz

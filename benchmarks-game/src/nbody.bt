@@ -8,7 +8,7 @@ Value subclass: NBody
 
   class daysPerYear -> Float => 365.24
 
-  class bodies -> List =>
+  class bodies -> List(Body) =>
     sm := self solarMass
     dy := self daysPerYear
     #(
@@ -52,7 +52,7 @@ Value subclass: NBody
     )
 
   /// The system with the sun's velocity set so total momentum is zero.
-  class offsetMomentum: bodies :: List -> List =>
+  class offsetMomentum: bodies :: List(Body) -> List(Body) =>
     px := 0.0
     py := 0.0
     pz := 0.0
@@ -74,7 +74,7 @@ Value subclass: NBody
       )
     ) ++ bodies rest
 
-  class energy: bodies :: List -> Float =>
+  class energy: bodies :: List(Body) -> Float =>
     e := 0.0
     rest := bodies
     [rest isEmpty] whileFalse: [
@@ -90,7 +90,7 @@ Value subclass: NBody
     ]
     e
 
-  class advance: bodies :: List dt: dt :: Float -> List =>
+  class advance: bodies :: List(Body) dt: dt :: Float -> List(Body) =>
     (bodies collect: [:b | b pulledBy: bodies dt: dt]) collect: [:b | b drift: dt]
 
   class report: steps :: Integer -> String =>
