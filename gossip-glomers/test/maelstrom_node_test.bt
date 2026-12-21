@@ -130,6 +130,22 @@ TestCase subclass: MaelstromNodeTest
     // The next line is the echo's reply: nothing answered the one-way message.
     self assert: ((self line: 2 of: out) stringAt: "echo") equals: "after"
 
+  testALateReplyWithNoHandlerIsDropped =>
+    out := LineBuffer spawn
+    node := Echo setUp: (self node: out)
+    // A reply nobody waits for, numbered as this library numbers replies.
+    node receive: (Cluster
+      from: "n2"
+      to: "n1"
+      body: #{"type" => "gossip_ok", "msg_id" => 8, "in_reply_to" => 3}
+    )
+    node receive: (Cluster
+      from: "c1"
+      to: "n1"
+      body: #{"type" => "echo", "msg_id" => 5, "echo" => "after"}
+    )
+    self assert: ((self line: 2 of: out) stringAt: "echo") equals: "after"
+
   testAFailingHandlerAnswersWithACrash =>
     out := LineBuffer spawn
     node := Echo setUp: (self node: out)
