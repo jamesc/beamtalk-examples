@@ -112,7 +112,8 @@ Object subclass: Validation
       ifTrue: [self add: self tooShort to: "password" in: errors]
       ifFalse: [errors]
 
-  class tagList: params :: Dictionary errors: errors :: Dictionary -> Dictionary =>
+  class tagList: params :: Dictionary(Dynamic, Dynamic)
+      errors: errors :: Dictionary -> Dictionary =>
     tags := params at: "tagList"
     ((tags isKindOf: List) and: [tags allSatisfy: [:t | t isKindOf: String]])
       ifTrue: [errors]
