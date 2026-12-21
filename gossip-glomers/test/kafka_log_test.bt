@@ -113,3 +113,7 @@ TestCase subclass: KafkaLogTest
     self assert: (write integerAt: "value") equals: 7
     self answer: write to: node with: #{"type" => "write_ok"}
     self assert: ((self line: 7 of: out) integerAt: "offset") equals: 4
+
+  testAnUnknownBackendIsRefused =>
+    node := MaelstromNode writingTo: LineBuffer spawn
+    self assert: (Result tryDo: [KafkaLog backend: "linkv" for: node]) isError
