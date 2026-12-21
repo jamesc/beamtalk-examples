@@ -29,25 +29,28 @@ program does, and its expected output is built that way.
 
 ## Timings
 
-Machine: Intel Xeon (virtualised), 4 cores, Linux 6.18, OTP 28,
-Beamtalk 0.10.0 (edge). Beamtalk is built and run with `--optimize` (release-speed
-code, as the Erlang programs are; the default dev profile is slower). Each time is the wall clock of one OS process with its
-output discarded, minus the wall clock of a program that does nothing, started the
-same way (VM start-up and loading the code: 1.23 s Beamtalk, 0.19 s Erlang), best of two runs (`--runs 2`; the script defaults to 3). Run it yourself with `just bench` (about ten
-minutes) or `just bench smoke` (under a minute).
+Machine: Apple M5 Max, 18 cores, macOS (Darwin 25.6), OTP 28,
+Beamtalk 0.10.0-dev (`0ace9d71f`). Beamtalk is built and run with `--optimize`
+(release-speed code, as the Erlang programs are; the default dev profile is
+slower). Each time is the wall clock of one OS process with its output discarded,
+minus the wall clock of a program that does nothing, started the same way (VM
+start-up and loading the code: 0.43 s Beamtalk, 0.09 s Erlang), best of three
+runs. Every program runs twice per language: on all cores, and on one
+(`ERL_FLAGS="+S 1"`, a single scheduler). Run it yourself with `just bench`
+(about ten minutes) or `just bench smoke` (under a minute).
 
-| Program | Input | Beamtalk | Erlang | Beamtalk / Erlang |
-|---|---|---|---|---|
-| binary-trees | 20 | 15.67s | 1.78s | 8.8x |
-| fannkuch-redux | 10 | 5.90s | 0.34s | 17.5x |
-| fasta | 1,000,000 | 5.09s | 2.21s | 2.3x |
-| k-nucleotide | 250,000 | 9.58s | 0.88s | 10.8x |
-| mandelbrot | 2,000 | 12.62s | 0.88s | 14.4x |
-| n-body | 1,000,000 | 12.12s | 1.34s | 9.0x |
-| pidigits | 10,000 | 3.18s | 2.70s | 1.2x |
-| regex-redux | 500,000 | 4.10s | 1.94s | 2.1x |
-| reverse-complement | 250,000 | 3.12s | 0.31s | 10.2x |
-| spectral-norm | 2,000 | 15.05s | 8.27s | 1.8x |
+| Program | Input | Beamtalk | Beamtalk 1 core | Erlang | Erlang 1 core | Beamtalk / Erlang | Beamtalk / Erlang, 1 core | Beamtalk speed-up | Erlang speed-up |
+|---|---|---|---|---|---|---|---|---|---|
+| binary-trees | 20 | 1.00s | 9.38s | 0.45s | 4.01s | 2.2x | 2.3x | 9.4x | 9.0x |
+| fannkuch-redux | 11 | 2.78s | 44.46s | 0.56s | 6.16s | 5.0x | 7.2x | 16.0x | 11.0x |
+| fasta | 1,000,000 | 1.95s | 3.09s | 0.91s | 2.01s | 2.2x | 1.5x | 1.6x | 2.2x |
+| k-nucleotide | 250,000 | 1.69s | 3.25s | 0.26s | 0.62s | 6.6x | 5.2x | 1.9x | 2.4x |
+| mandelbrot | 2,000 | 0.33s | 5.08s | 0.15s | 1.50s | 2.3x | 3.4x | 15.3x | 10.2x |
+| n-body | 1,000,000 | 9.32s | 11.36s | 0.57s | 0.65s | 16.4x | 17.5x | 1.2x | 1.1x |
+| pidigits | 10,000 | 1.35s | 1.49s | 1.26s | 1.74s | 1.1x | 0.9x | 1.1x | 1.4x |
+| regex-redux | 500,000 | 0.86s | 1.57s | 0.48s | 1.16s | 1.8x | 1.4x | 1.8x | 2.4x |
+| reverse-complement | 250,000 | 0.59s | 0.85s | 0.16s | 0.25s | 3.8x | 3.4x | 1.4x | 1.6x |
+| spectral-norm | 2,000 | 5.70s | 7.84s | 1.72s | 2.37s | 3.3x | 3.3x | 1.4x | 1.4x |
 
 **Element types (ADR 0166, BT-6610).** The ports now declare what their lists hold
 (`List(Body)` in n-body, `List(Tuple)` in fasta, `List(Integer)`, `List(String)` and
@@ -55,19 +58,20 @@ typed return types elsewhere), so sends on list elements compile to guarded dire
 calls instead of `beamtalk_primitive:send`. The dynamic-site report
 (`BEAMTALK_CODEGEN_DIAGNOSTICS=1 beamtalk build --optimize`) went from 52 dynamic
 sends to 11, all of them builtin selectors on `String`/`Boolean`. Before and after,
-measured back to back in the same session (`--runs 2`, `--optimize`):
+measured back to back on the earlier 4-core Xeon, before the ports were parallel
+(`--runs 2`, `--optimize`):
 
 | Program | Before | After |
 |---|---|---|
 | n-body | 27.57s (20.4x) | 12.12s (9.0x) |
 | fasta | 6.70s (3.0x) | 5.09s (2.3x) |
-| the other eight | within about ±15% either way (noise) | see table above |
+| the other eight | within about ±15% either way (run-to-run noise on that shared machine) | |
 
-The other programs did not move beyond run-to-run noise (this machine is shared).
-
-The machine is shared and virtualised, so the small Erlang times move by tens of
-percent between sessions (binary-trees' Erlang time was 1.28 s in an earlier run);
-read the ratios as rough.
+"Speed-up" is the one-core time over the all-cores time. The sequential programs
+(fasta, n-body, pidigits, spectral-norm) still gain 1.1-2.2x from more
+schedulers, because garbage collection, I/O and the VM's own housekeeping then
+run beside the program instead of taking turns with it. A single run of these
+small Erlang times moves by tens of percent, so read the ratios as rough.
 
 For k-nucleotide, regex-redux and reverse-complement the input is the N of
 `fasta N`, whose output the program reads from stdin.
@@ -82,10 +86,12 @@ Game's own sizes.
 
 Reading the ratios:
 
-- **The Erlang programs use every core and the Beamtalk ports use one.**
-  binary-trees (`rpc:pmap`), fannkuch-redux, k-nucleotide, mandelbrot,
-  regex-redux and reverse-complement are parallel in the Game's Erlang version. On
-  this 4-core machine part of their lead is just that.
+- **Both sides use every core where the Game's Erlang program does.**
+  binary-trees (one process per depth), fannkuch-redux (n runs of (n - 1)!
+  permutations), k-nucleotide (one process per count), mandelbrot (one per row),
+  regex-redux (one per pattern, plus the rewrites) and reverse-complement (one per
+  section) fan out with `Parallel all:`, split the way the Erlang programs split
+  them. The "1 core" columns compare the two on a single scheduler.
 - Ports are written the way a Beamtalk programmer would: immutable `Value`
   bodies in n-body, `Array` vectors in spectral-norm, a `Dictionary` of counts in
   k-nucleotide, and arbitrary-precision `Integer`s in pidigits. Output is built
@@ -94,8 +100,8 @@ Reading the ratios:
 
 ## Hot spots
 
-Every program more than 3x slower than Erlang was profiled with `tprof` (call
-time) on a small input; the top finding of each is below. They are
+Every program that was more than 3x slower than Erlang in an earlier, single-core
+run of the table was profiled with `tprof` (call time) on a small input; the top finding of each is below. They are
 filed as BT-6580, BT-6581 and BT-6582 and are not fixed here.
 
 1. **`++` on a String in a loop is quadratic** (BT-6580). String `++` compiles to
@@ -127,13 +133,14 @@ filed as BT-6580, BT-6581 and BT-6582 and are not fixed here.
    off reverse-complement. `part:size:` on a String is O(1), which k-nucleotide
    relies on.
 
-fannkuch-redux (7x) is dominated by `take:` / `drop:` on lists
+fannkuch-redux (7.2x on one core) is dominated by `take:` / `drop:` on lists
 (`lists:sublist/2`, 17%) and the list dispatch of hot spot 3; the Game's Erlang
 program flips with pattern matching on the first twelve list elements and an
 unrolled `flip/2`, which the Beamtalk port has no equivalent of.
-Spectral-norm (2.0x), regex-redux (1.7x; 62% of it is the native `re` module) and
-pidigits (0.9x, so faster than the Game's Erlang program; not investigated) are
-within 3x and were not profiled.
+Spectral-norm (2.0x on the earlier machine, 3.3x here), regex-redux (1.4x on one
+core; 62% of it is the native `re` module) and pidigits (0.9x on one core, so
+faster than the Game's Erlang program; not investigated) were within 3x at the
+time and were not profiled.
 
 ## Gotchas found while porting
 

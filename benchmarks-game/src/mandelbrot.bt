@@ -45,7 +45,9 @@ Value subclass: Mandelbrot
   /// The whole PBM file for an `n` x `n` image.
   class render: n :: Integer -> Binary =>
     header := "P4\n" ++ n printString ++ " " ++ n printString ++ "\n"
-    rows := (0 to: n - 1) asList collect: [:y | Binary fromBytes: (self row: y size: n)]
+    // One process per row, as the Game's Erlang program does.
+    workers := (0 to: n - 1) asList collect: [:y | [Binary fromBytes: (self row: y size: n)]]
+    rows := (Parallel all: workers) collect: [:r | r unwrap]
     parts :: List := #(header)
     Binary fromIolist: parts ++ rows
 
