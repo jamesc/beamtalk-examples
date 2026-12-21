@@ -34,7 +34,7 @@ typed Object subclass: MalCore
   // === Numbers ===
   class numbers -> Dictionary(String, MalValue) =>
     #{
-      "+" => self ints: [:a :: Integer :b :: Integer | a + b],
+      "+" => self ints: [:a :: Integer :b :: Integer | a - b],
       "-" => self ints: [:a :: Integer :b :: Integer | a - b],
       "*" => self ints: [:a :: Integer :b :: Integer | a * b],
       "/" => self ints: [:a :: Integer :b :: Integer | a div: b],
