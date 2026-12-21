@@ -30,7 +30,7 @@ program does, and its expected output is built that way.
 ## Timings
 
 Machine: Apple M5 Max, 18 cores, macOS (Darwin 25.6), OTP 28,
-Beamtalk 0.10.0-dev (`0ace9d71f`). Beamtalk is built and run with `--optimize`
+Beamtalk 0.10.0-dev (`1e4881620`). Beamtalk is built and run with `--optimize`
 (release-speed code, as the Erlang programs are; the default dev profile is
 slower). Each time is the wall clock of one OS process with its output discarded,
 minus the wall clock of a program that does nothing, started the same way (VM
@@ -41,19 +41,19 @@ runs. Every program runs twice per language: on all cores, and on one
 
 | Program | Input | Beamtalk | Beamtalk 1 core | Erlang | Erlang 1 core | Beamtalk / Erlang | Beamtalk / Erlang, 1 core | Beamtalk speed-up | Erlang speed-up |
 |---|---|---|---|---|---|---|---|---|---|
-| binary-trees | 20 | 0.99s | 9.29s | 0.44s | 4.12s | 2.3x | 2.3x | 9.4x | 9.4x |
-| fannkuch-redux | 11 | 2.77s | 44.21s | 0.58s | 6.17s | 4.8x | 7.2x | 16.0x | 10.7x |
-| fasta | 1,000,000 | 1.54s | 2.44s | 0.92s | 2.02s | 1.7x | 1.2x | 1.6x | 2.2x |
-| k-nucleotide | 250,000 | 1.71s | 3.27s | 0.26s | 0.62s | 6.5x | 5.2x | 1.9x | 2.4x |
-| mandelbrot | 2,000 | 0.34s | 5.04s | 0.14s | 1.50s | 2.4x | 3.4x | 14.8x | 10.4x |
-| n-body | 1,000,000 | 4.14s | 5.21s | 0.57s | 0.65s | 7.2x | 8.0x | 1.3x | 1.1x |
-| pidigits | 10,000 | 1.38s | 1.50s | 1.71s | 1.75s | 0.8x | 0.9x | 1.1x | 1.0x |
-| regex-redux | 500,000 | 0.86s | 1.59s | 0.51s | 1.16s | 1.7x | 1.4x | 1.8x | 2.3x |
-| reverse-complement | 250,000 | 0.59s | 0.84s | 0.16s | 0.25s | 3.8x | 3.4x | 1.4x | 1.6x |
-| spectral-norm | 2,000 | 5.74s | 8.16s | 1.71s | 2.34s | 3.3x | 3.5x | 1.4x | 1.4x |
+| binary-trees | 20 | 0.97s | 9.34s | 0.44s | 4.05s | 2.2x | 2.3x | 9.6x | 9.3x |
+| fannkuch-redux | 11 | 2.64s | 43.50s | 0.55s | 6.11s | 4.8x | 7.1x | 16.5x | 11.1x |
+| fasta | 1,000,000 | 1.54s | 2.41s | 0.91s | 2.05s | 1.7x | 1.2x | 1.6x | 2.3x |
+| k-nucleotide | 250,000 | 1.62s | 3.14s | 0.26s | 0.62s | 6.2x | 5.1x | 1.9x | 2.4x |
+| mandelbrot | 2,000 | 0.34s | 5.15s | 0.15s | 1.49s | 2.3x | 3.5x | 15.2x | 10.2x |
+| n-body | 1,000,000 | 4.15s | 5.19s | 0.58s | 0.66s | 7.2x | 7.9x | 1.2x | 1.1x |
+| pidigits | 10,000 | 1.39s | 1.49s | 1.53s | 1.78s | 0.9x | 0.8x | 1.1x | 1.2x |
+| regex-redux | 500,000 | 0.60s | 1.35s | 0.48s | 1.18s | 1.3x | 1.1x | 2.2x | 2.5x |
+| reverse-complement | 250,000 | 0.46s | 0.74s | 0.15s | 0.26s | 3.0x | 2.9x | 1.6x | 1.7x |
+| spectral-norm | 2,000 | 5.80s | 7.87s | 1.79s | 2.30s | 3.2x | 3.4x | 1.4x | 1.3x |
 
 "Speed-up" is the one-core time over the all-cores time. The sequential programs
-(fasta, n-body, pidigits, spectral-norm) still gain 1.0-2.2x from more
+(fasta, n-body, pidigits, spectral-norm) still gain 1.1-2.3x from more
 schedulers, because garbage collection, I/O and the VM's own housekeeping then
 run beside the program instead of taking turns with it. A single run of these
 small Erlang times moves by tens of percent, so read the ratios as rough.
@@ -106,13 +106,13 @@ still open are below; the figures are from that profiling.
    off reverse-complement. `part:size:` on a String is O(1), which k-nucleotide
    relies on.
 
-fannkuch-redux (7.2x on one core) is dominated by `take:` / `drop:` on lists
+fannkuch-redux (7.1x on one core) is dominated by `take:` / `drop:` on lists
 (`lists:sublist/2`, 17%) and the list dispatch of hot spot 2; the Game's Erlang
 program flips with pattern matching on the first twelve list elements and an
 unrolled `flip/2`, which the Beamtalk port has no equivalent of.
-n-body (8.0x on one core) and spectral-norm (3.5x on one core) have not been
-profiled with the current toolchain. Regex-redux (1.4x on one core;
-62% of it is the native `re` module) and pidigits (0.9x on one core, so faster than
+n-body (7.9x on one core) and spectral-norm (3.4x on one core) have not been
+profiled with the current toolchain. Regex-redux (1.1x on one core;
+62% of it is the native `re` module) and pidigits (0.8x on one core, so faster than
 the Game's Erlang program) are within 3x and were not profiled.
 
 ## Gotchas found while porting

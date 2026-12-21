@@ -47,4 +47,4 @@ Value subclass: RegexRedux
       ++ total printString ++ "\n" ++ (first size + rewrittenSize) printString ++ "\n"
 
   class main: _args :: List(String) -> Nil =>
-    Console print: (self report: FastaInput readStdin)
+    Console print: (self report: Console readAll)
