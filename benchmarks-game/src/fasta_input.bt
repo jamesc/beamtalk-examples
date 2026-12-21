@@ -26,7 +26,7 @@ Value subclass: FastaInput
     (String fromIolist: pieces reversed) uppercase
 
   /// The sequence lines of each `>` section, newlines removed, in order.
-  class sections: text :: String -> List =>
+  class sections: text :: String -> List(String) =>
     sections := #()
     current := #()
     started := false

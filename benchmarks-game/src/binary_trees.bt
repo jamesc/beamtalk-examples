@@ -6,10 +6,10 @@ Value subclass: BinaryTrees
 
   class minDepth -> Integer => 4
 
-  class bottomUp: depth :: Integer =>
+  class bottomUp: depth :: Integer -> Tuple =>
     depth =:= 0 ifTrue: [{nil, nil}] ifFalse: [{self bottomUp: depth - 1, self bottomUp: depth - 1}]
 
-  class check: tree :: Tuple =>
+  class check: tree :: Tuple -> Integer =>
     left := tree at: 1
     left isNil ifTrue: [1] ifFalse: [1 + (self check: left) + (self check: (tree at: 2))]
 

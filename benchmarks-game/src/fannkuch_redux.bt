@@ -9,7 +9,7 @@ Value subclass: FannkuchRedux
 
   /// Flip the first `perm first` elements until 1 is at the front;
   /// answer how many flips that took.
-  class flips: perm :: List -> Integer =>
+  class flips: perm :: List(Integer) -> Integer =>
     p := perm
     n := 0
     [p first =:= 1] whileFalse: [

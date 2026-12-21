@@ -7,7 +7,7 @@
 Value subclass: KNucleotide
 
   /// How often each `k`-letter sequence occurs in `seq`.
-  class counts: seq :: String k: k :: Integer -> Dictionary =>
+  class counts: seq :: String k: k :: Integer -> Dictionary(String, Integer) =>
     counts :: Dictionary(String, Integer) := Dictionary new
     0
       to: seq size - k
@@ -19,7 +19,7 @@ Value subclass: KNucleotide
 
   /// Each sequence as `NAME percent`, most frequent first.
   class frequencies: seq :: String k: k :: Integer -> String =>
-    counts :: Dictionary(String, Integer) := self counts: seq k: k
+    counts := self counts: seq k: k
     total := seq size - k + 1
     sorted := counts keys sort: [:a :b |
       (counts at: a) > (counts at: b) or: [(counts at: a) =:= (counts at: b) and: [a < b]]
