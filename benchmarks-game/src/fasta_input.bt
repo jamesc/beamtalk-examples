@@ -1,18 +1,8 @@
 // Copyright 2026 James Casey
 // SPDX-License-Identifier: Apache-2.0
 
-/// The part of the Game's FASTA input the stdin programs read.
+/// The parts of the Game's FASTA input the stdin programs use.
 Value subclass: FastaInput
-
-  /// Everything the process reads from stdin.
-  class readStdin -> String =>
-    pieces := #()
-    line := Console readLine
-    [line notNil] whileTrue: [
-      pieces := #("\n", line displayString) ++ pieces
-      line := Console readLine
-    ]
-    String fromIolist: pieces reversed
 
   /// The lines of the `>THREE` section joined into one string, uppercased.
   class sequenceThree: text :: String -> String =>

@@ -72,4 +72,4 @@ Value subclass: Revcomp
     String fromIolist: out reversed
 
   class main: _args :: List(String) -> Nil =>
-    Console print: (self report: FastaInput readStdin)
+    Console print: (self report: Console readAll)

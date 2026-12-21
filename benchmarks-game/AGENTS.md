@@ -16,7 +16,7 @@ benchmarks-game/
 │   │                        # whole output as a String (a Binary for mandelbrot);
 │   │                        # `main:` prints it, for `beamtalk run <Class> main: <n>`
 │   ├── body.bt, lft.bt, fixed.bt, fasta_input.bt   # helpers (n-body body, pidigits
-│   │                        # fraction, "%.9f" formatting, stdin FASTA reading)
+│   │                        # fraction, "%.9f" formatting, FASTA parsing)
 │   └── baseline.bt          # does nothing; bench.py subtracts its run time
 ├── test/                    # BUnit: every program against the Game's expected output
 ├── bench/bench.py           # the timing script (`just bench`); never run in CI
