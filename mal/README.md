@@ -58,7 +58,7 @@ The tests, and MAL in MAL, are upstream's own files, copied unmodified into
 ## Running it
 
 ```bash
-cd examples/mal
+cd mal
 beamtalk test                        # every step's tests, and MAL in MAL
 ./run                                # a REPL of stepA_mal
 STEP=step4_if_fn_do ./run            # a REPL of another step

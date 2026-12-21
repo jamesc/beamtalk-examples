@@ -10,7 +10,7 @@ Each program is a class with `report:`, which answers the program's whole output
 and `main:`, which prints it:
 
 ```bash
-cd examples/benchmarks-game
+cd benchmarks-game
 beamtalk run BinaryTrees main: 16
 beamtalk run Fasta main: 1000 | beamtalk run Revcomp main:    # stdin programs read FASTA
 ```

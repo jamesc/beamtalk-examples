@@ -23,7 +23,7 @@ It implements the whole backend spec:
 ## Running the server
 
 ```bash
-cd examples/conduit
+cd conduit
 beamtalk build
 beamtalk run Conduit main: 8000      # or: just serve 8000
 ```
@@ -57,12 +57,9 @@ fetches it at a pinned commit into `_build/realworld`:
 
 At that version all 13 files, 157 requests, pass.
 
-The suite needs network access to GitHub and npm and a free local port, so
-it is not part of the repository's CI. Run the BUnit tests with
-`beamtalk test` here, or `just test-conduit` from the repository root (with the
-compiler built from source). The repository's `just test-examples` and
-`build-examples` leave this package out, because building it fetches the
-`http` package and its dependencies from GitHub and those recipes stay offline.
+The suite needs a free local port and network access to GitHub and npm, so it
+is not part of this repository's CI. CI runs the BUnit tests (`beamtalk test`
+here, or `just test`).
 
 ## Design
 

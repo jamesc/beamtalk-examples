@@ -42,7 +42,7 @@ benchmarks-game/
 ## Running
 
 ```bash
-cd examples/benchmarks-game
+cd benchmarks-game
 beamtalk test
 beamtalk run BinaryTrees main: 16
 beamtalk run Revcomp main: < some-fasta-output.txt
