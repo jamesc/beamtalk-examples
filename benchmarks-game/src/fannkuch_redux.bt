@@ -64,6 +64,8 @@ Value subclass: FannkuchRedux
   /// runs of (n - 1)!, one per first rotation of 1..n, and runs them in
   /// parallel.
   class report: n :: Integer -> String =>
+    // One element has one permutation and no flips; as in the Game's Erlang program.
+    n < 2 ifTrue: [^"0\nPfannkuchen(" ++ n printString ++ ") = 0\n"]
     chunk := self factorial: n - 1
     start := (1 to: n) asList
     counts := Array withAll: ((1 to: n) asList collect: [:i | i + 1])
