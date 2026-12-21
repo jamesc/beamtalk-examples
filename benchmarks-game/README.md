@@ -52,21 +52,6 @@ runs. Every program runs twice per language: on all cores, and on one
 | reverse-complement | 250,000 | 0.59s | 0.85s | 0.16s | 0.25s | 3.8x | 3.4x | 1.4x | 1.6x |
 | spectral-norm | 2,000 | 5.70s | 7.84s | 1.72s | 2.37s | 3.3x | 3.3x | 1.4x | 1.4x |
 
-**Element types (ADR 0166, BT-6610).** The ports now declare what their lists hold
-(`List(Body)` in n-body, `List(Tuple)` in fasta, `List(Integer)`, `List(String)` and
-typed return types elsewhere), so sends on list elements compile to guarded direct
-calls instead of `beamtalk_primitive:send`. The dynamic-site report
-(`BEAMTALK_CODEGEN_DIAGNOSTICS=1 beamtalk build --optimize`) went from 52 dynamic
-sends to 11, all of them builtin selectors on `String`/`Boolean`. Before and after,
-measured back to back on the earlier 4-core Xeon, before the ports were parallel
-(`--runs 2`, `--optimize`):
-
-| Program | Before | After |
-|---|---|---|
-| n-body | 27.57s (20.4x) | 12.12s (9.0x) |
-| fasta | 6.70s (3.0x) | 5.09s (2.3x) |
-| the other eight | within about ±15% either way (run-to-run noise on that shared machine) | |
-
 "Speed-up" is the one-core time over the all-cores time. The sequential programs
 (fasta, n-body, pidigits, spectral-norm) still gain 1.1-2.2x from more
 schedulers, because garbage collection, I/O and the VM's own housekeeping then
@@ -95,56 +80,34 @@ Reading the ratios:
 - Ports are written the way a Beamtalk programmer would: immutable `Value`
   bodies in n-body, `Array` vectors in spectral-norm, a `Dictionary` of counts in
   k-nucleotide, and arbitrary-precision `Integer`s in pidigits. Output is built
-  as a list of pieces and joined once with `String fromIolist:` (see hot spot 1).
+  as a list of pieces and joined once with `String fromIolist:`.
 
 ## Hot spots
 
 Every program that was more than 3x slower than Erlang in an earlier, single-core
-run of the table was profiled with `tprof` (call time) on a small input; the top finding of each is below. They were
-filed as BT-6580, BT-6581 and BT-6582. BT-6580 and BT-6581 are fixed in
-Beamtalk 0.10.0-dev (`0ace9d71f`), the build the table above uses. BT-6582 became
-ADR 0166 (epic BT-6605), of which only the first part, BT-6606, is in that build.
-The figures below are from before those fixes, and the programs have not been
-profiled again since.
+run of the table was profiled with `tprof` (call time) on a small input. The findings
+still open are below; the figures are from that profiling.
 
-1. **`++` on a String in a loop is quadratic** (BT-6580). String `++` compiles to
-   `iolist_to_binary([A, B])`, which copies the accumulator each time, so a loop
-   that appends is O(n²): 80,000 appends of ten bytes take 807 ms, against 6 ms to
-   gather them in a list and join once. A first version of reverse-complement that
-   read stdin this way spent 74% of its time in `iolist_to_binary/1`: 8.4 s to read
-   2.5 MB, and about 14 s overall against 2 s now. **Fixed** (BT-6580): `++` now
-   builds one binary, and 80,000 appends of ten bytes take a few milliseconds.
-2. **Class-side self-sends pay a shadow-flag check on every call** (BT-6582) (binary-trees,
+1. **Class-side self-sends pay a shadow-flag check on every call** (binary-trees,
    mandelbrot, spectral-norm). `beamtalk_class_shadow_flags:body_route/2`,
    `direct_call_ok/2` and `shadow_free/2`, `beamtalk_class_dispatch:class_self_direct_ok/4`
    and `persistent_term:get/2` take about 45% of binary-trees (6.4 million
-   `self bottomUp:` / `self check:` sends) and about 25% of spectral-norm.
-   **Partly addressed** by BT-6606 (one read per class self-send); the rest is in
-   epic BT-6605.
-3. **Sends to values of unknown class are not dispatched directly** (BT-6582) (fasta,
+   `self bottomUp:` / `self check:` sends) and about 25% of spectral-norm. Partly
+   addressed; the rest is ADR 0166 (epic BT-6605).
+2. **Sends to values of unknown class are not dispatched directly** (fasta,
    k-nucleotide, fannkuch-redux). `Tuple at:`, `List first` / `rest` / `take:` and
    `Dictionary at:put:` / `at:ifAbsent:` on a block parameter or an `at:` result go
    through `beamtalk_primitive:send`, `module_for_value` and the class's
-   `dispatch/3`: roughly a quarter to a third of fasta and of k-nucleotide.
-   **Partly addressed** by BT-6610 (element types: dynamic sends 52 → 11); the rest
-   is ADR 0166 (epic BT-6605).
-4. **Value accessors were dynamic sends in n-body** (BT-6582). `o x`, `o mass` inside
-   `bodies do: [:o | ...]` cost `beamtalk_primitive:send`,
-   `beamtalk_class_derived_cache:generation/0`, `persistent_term:get/2` and
-   `atomics:get/2` each time: about 25% of the run, on top of the arithmetic.
-   **Fixed** by BT-6610 (`List(Body)`; see Timings).
-5. **`whileTrue:` with `and:` in the condition runs the `and:` block as a closure,
-   and the loop threads its locals through `maps:put/3`** (BT-6581) (mandelbrot): 2.2 million
-   closure calls and 575,000 map updates for 90,000 pixels, 70% of the run.
-   **Fixed** (BT-6581).
-6. **`String size` is O(n)** (it counts grapheme clusters), so
+   `dispatch/3`: roughly a quarter to a third of fasta and of k-nucleotide. The ports
+   declare element types where they can; the rest is ADR 0166 (epic BT-6605).
+3. **`String size` is O(n)** (it counts grapheme clusters), so
    `[offset < s size] whileTrue: [...]` is quadratic. That is the documented
    Unicode behaviour, not a bug, so hoist `size` out of loops. Doing that took 88%
    off reverse-complement. `part:size:` on a String is O(1), which k-nucleotide
    relies on.
 
 fannkuch-redux (7.2x on one core) is dominated by `take:` / `drop:` on lists
-(`lists:sublist/2`, 17%) and the list dispatch of hot spot 3; the Game's Erlang
+(`lists:sublist/2`, 17%) and the list dispatch of hot spot 2; the Game's Erlang
 program flips with pattern matching on the first twelve list elements and an
 unrolled `flip/2`, which the Beamtalk port has no equivalent of.
 Spectral-norm (2.0x on the earlier machine, 3.3x here), regex-redux (1.4x on one
@@ -155,8 +118,6 @@ time and were not profiled.
 ## Gotchas found while porting
 
 - `//` starts a comment, so integer division is `div:` (`scaled div: unit`).
-- `Console print:` writes text. Mandelbrot's bitmap is raw bytes, so its `main:`
-  goes out through `file:write/2`, the one FFI call in the package.
 - A `Binary` and a `String` with the same bytes are not `=:=` and are different
   `Dictionary` keys. `part:size:` answers a Binary, so k-nucleotide converts each
   key with `asStringUnchecked`.

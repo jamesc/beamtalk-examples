@@ -51,8 +51,6 @@ Value subclass: Mandelbrot
     parts :: List := #(header)
     Binary fromIolist: parts ++ rows
 
-  /// Console writes text, so the bitmap's raw bytes go out through Erlang's
-  /// `file:write/2` on standard output.
+  /// Writes the bitmap's raw bytes to standard output.
   class main: args :: List(String) -> Nil =>
-    (Erlang file) write: #standard_io bytes: (self render: args first asInteger)
-    nil
+    Console writeBytes: (self render: args first asInteger)
