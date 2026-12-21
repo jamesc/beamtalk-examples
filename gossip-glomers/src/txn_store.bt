@@ -1,0 +1,85 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// TxnStore — one node's copy of the key-value registers (an Actor).
+///
+/// A transaction runs inside the actor, so it runs alone: no other
+/// transaction sees its writes until all of them are made, and it sees only
+/// whole transactions. That is what rules out dirty writes (6a, 6b), and
+/// aborted and intermediate reads (6c).
+///
+/// Every transaction gets a stamp from a Lamport clock: `clock * 100 + site`,
+/// so stamps never tie between nodes. A key keeps the value of the write with
+/// the highest stamp (last writer wins), whichever order writes arrive in.
+/// So every node orders each key's writes the same way. A transaction that
+/// reads another's write was stamped after applying it, so it gets a higher
+/// stamp. Every dependency goes from a lower stamp to a higher one, and no
+/// cycle of them can form (G0, G1c).
+///
+/// ## Examples
+/// ```beamtalk
+/// store := TxnStore spawn
+/// (store run: #(#("w", 1, 5), #("r", 1, nil)) at: 1) ops   // => #(#("w", 1, 5), #("r", 1, 5))
+/// (store run: #(#("r", 2, nil)) at: 1) ops                 // => #(#("r", 2, nil))
+/// store apply: #(#(1, 9)) stamp: 50                    // => 50
+/// store valueAt: 1                                     // => 5
+/// ```
+Actor subclass: TxnStore
+  /// Each register's value.
+  state: values :: Dictionary(Integer, Integer) = #{}
+  /// The stamp of the write each register holds.
+  state: stamps :: Dictionary(Integer, Integer) = #{}
+  /// The Lamport clock.
+  state: clock :: Integer = 0
+
+  /// The site of `id` among `ids`: its position, counting from 0. It is the
+  /// low digits of the node's stamps, so a cluster has at most 100 nodes.
+  class siteOf: id :: String among: ids :: List(String) -> Integer =>
+    (ids indexOf: id) match: [
+      nil -> 0;
+      index :: Integer -> index - 1
+    ]
+
+  /// Run `ops`, each `[f, key, value]` with `f` "r" or "w", as one
+  /// transaction of the node at `site`, and answer what it did.
+  run: ops :: List(JsonValue) at: site :: Integer -> TxnResult =>
+    self.clock := self.clock + 1
+    stamp := self.clock * 100 + site
+    writes := #()
+    done := ops collect: [:op |
+      parts := JsonShape list: op
+      key := JsonShape integer: (parts at: 2)
+      (JsonShape string: (parts at: 1)) =:= "w"
+        ifTrue: [
+          value := JsonShape integer: (parts at: 3)
+          self put: value at: key stamp: stamp
+          writes := writes add: #(key, value)
+          #("w", key, value)
+        ]
+        ifFalse: [#("r", key, self.values at: key ifAbsent: [nil])]
+    ]
+    TxnResult ops: done stamp: stamp writes: writes
+
+  /// Apply another node's `writes`, stamped `stamp`, keeping each key's
+  /// latest write. Answer `stamp`.
+  apply: writes :: List(JsonValue) stamp: stamp :: Integer -> Integer =>
+    time := stamp div: 100
+    self.clock < time ifTrue: [self.clock := time]
+    writes do: [:write |
+      pair := JsonShape list: write
+      self put: (JsonShape integer: (pair at: 2)) at: (JsonShape integer: (pair at: 1)) stamp: stamp
+    ]
+    stamp
+
+  /// Write `value` to `key` unless the key holds a later write. A write with
+  /// the same stamp is the same transaction's later write, so it wins.
+  put: value :: Integer at: key :: Integer stamp: stamp :: Integer -> Integer =>
+    (self.stamps at: key ifAbsent: [-1]) <= stamp ifTrue: [
+      self.values := self.values at: key put: value
+      self.stamps := self.stamps at: key put: stamp
+    ]
+    value
+
+  /// The value of `key`, or nil.
+  valueAt: key :: Integer -> Integer | Nil =>
+    self.values at: key ifAbsent: [nil]

@@ -25,6 +25,9 @@ the parameters from the challenge's page (see `./run`).
 | 5a. Single-node Kafka-style log | `KafkaLog` | `kafka`, 1 node, concurrency 2n, 1,000 ops/s, 20 s | 16,599 ops ok (7,934 sends, 8,396 polls); no lost or reordered messages |
 | 5b. Multi-node Kafka-style log | `KafkaLog lin-kv` | `kafka`, 2 nodes, concurrency 2n, 1,000 ops/s, 20 s | 15,285 ops ok (7,255 sends, 7,776 polls); none lost |
 | 5c. Efficient Kafka-style log | `KafkaLog` (owned keys) | as 5b | 16,700 ops ok (8,022 sends, 8,392 polls); none lost |
+| 6a. Single-node, totally available transactions | `Transactions` | `txn-rw-register`, 1 node, concurrency 2n, 1,000 ops/s, 20 s, read uncommitted, total availability | 16,893/16,893 ok; no anomalies |
+| 6b. Totally available, read uncommitted | `Transactions` | as 6a, 2 nodes, partitions | 15,949/15,949 ok; no anomalies |
+| 6c. Totally available, read committed | `Transactions` | as 6b, read committed | 17,195/17,195 ok; no anomalies |
 
 The efficiency challenges set targets for servers' messages per operation and
 for the latency of a broadcast value becoming visible on every node
@@ -55,7 +58,11 @@ In 5b the worst realtime lag (a poll that misses a message already sent) was
 entries, one `lin-kv` round trip each, so a client that falls behind catches
 up only ten messages a poll. 5c's worst lag was 0.
 
-The transactions challenge comes in a later change.
+Transactions answer at once from the node's own store, so their latency is
+local: a median of 0.9–1.0 ms in 6a, 6b and 6c, with a p99 of 3.6, 8.5 and
+6.0 ms. Messages between servers per op were 0, 8.8 and 1.5. That count
+depends on how long the nemesis keeps the nodes apart, because a `replicate`
+is sent again every second until it is acknowledged.
 
 Machine: 4-core Linux container, OpenJDK 21, Maelstrom 0.2.4, Beamtalk
 `0.10.0-edge+d157944`.
@@ -84,6 +91,7 @@ Then, in this directory:
 ./run broadcast-d                    # broadcast-a … broadcast-e for 3a … 3e
 ./run counter
 ./run kafka-c                        # kafka-a, kafka-b (lin-kv), kafka-c
+./run txn-c                          # txn-a, txn-b, txn-c
 ./run unique-ids --time-limit 5      # extra arguments go to `maelstrom test`
 ```
 
@@ -223,6 +231,30 @@ argument picks one:
   would lose its keys. Maelstrom's `kafka` workload crashes clients, not
   nodes.
 
+### Transactions
+
+Total availability means a node must answer through any partition, so it
+cannot wait for any other node. Each node keeps every register in a
+`TxnStore` actor, runs a transaction there and answers at once. Then it
+sends the transaction's writes, as one `replicate` message, to every other
+node, sending it again each second until that node acknowledges it.
+
+- **Atomic.** A transaction, local or replicated, runs inside the store
+  actor, so nothing sees it half done. That rules out intermediate reads
+  (G1b), and nothing ever aborts (G1a).
+- **One order for every key.** Each transaction gets a stamp,
+  `clock * 100 + site`, from a Lamport clock. A key keeps the write with the
+  highest stamp, whatever order writes arrive in, so every node agrees on
+  each key's order of writes.
+- **Dependencies go forwards.** Applying a replicated transaction moves the
+  clock past its stamp. So a transaction that read or overwrote another's
+  write gets a higher stamp than that write. Every write-write and
+  write-read dependency goes from a lower stamp to a higher one, so no cycle
+  of them can form: no dirty writes (G0, 6a/6b) and no G1c (6c).
+- **Replicating is idempotent.** A `replicate` applied twice changes
+  nothing, so it is safe to send one again whenever an acknowledgement is
+  lost.
+
 ## Language gaps found
 
 Three problems shaped the node's I/O and API. Each was reported upstream with
@@ -243,3 +275,17 @@ a reproduction, and the node works around it:
 Also reported: reading a field a class does not have (`self.msgId`, meant as
 the send `self msgId`) compiles, even with `--warnings-as-errors`, and fails
 only at run time.
+
+Smaller rough edges, each worked around in the code:
+
+- `Integer max:` and `min:` are typed as answering `Number`, so an `Integer`
+  result needs an explicit comparison (`LocalLog entriesOf:from:`).
+- `Block>>repeat` is typed `-> Nil`, so a loop that answers a value is
+  written as recursion (`LinKvLog takeOffsetOf:`).
+- A `when:` guard that sends a message fails in code generation with an
+  error that gives only a byte offset. It is rewritten as a match plus
+  `ifTrue:`.
+- A `Value` method may not answer `Nil` unless it takes a block, so the log
+  backends' `commit:` answers the offsets it was given.
+- JSON arrives as `JsonValue`, a union, and must be narrowed with `match:`
+  before use. `JsonShape` gathers those narrowings in one place.

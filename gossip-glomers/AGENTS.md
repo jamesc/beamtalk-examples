@@ -31,12 +31,16 @@ gossip-glomers/
 │   ├── log_backend.bt      # LogBackend — the protocol KafkaLog's backends speak
 │   ├── local_log.bt        # LocalLog — logs in memory (an Actor); defines PolledMessages
 │   ├── lin_kv_log.bt       # LinKvLog — logs in lin-kv (5b)
-│   └── owned_log.bt        # OwnedLog — each key on its owner node, forwarded to (5c)
+│   ├── owned_log.bt        # OwnedLog — each key on its owner node, forwarded to (5c)
+│   ├── transactions.bt     # Transactions — challenge 6 (6a–6c)
+│   ├── txn_store.bt        # TxnStore — one node's registers, last writer wins by stamp (an Actor)
+│   └── txn_result.bt       # TxnResult — a transaction's ops, stamp and writes
 └── test/
     ├── maelstrom_node_test.bt
     ├── broadcast_test.bt
     ├── grow_only_counter_test.bt
-    └── kafka_log_test.bt
+    ├── kafka_log_test.bt
+    └── transactions_test.bt
 ```
 
 ## Rules for this package
