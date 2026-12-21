@@ -36,3 +36,8 @@ ci: fmt lint build test
 # default sizes; `just bench smoke` takes a minute. Needs `erl` and `erlc`.
 bench scale="default" *programs:
     python3 bench/bench.py --scale {{scale}} {{programs}}
+
+# A/B: compare the `beamtalk` on PATH with another build across several code
+# layouts (see README, "Comparing two builds"). `just bench-ab OTHER [scale] [programs]`.
+bench-ab other scale="default" *programs:
+    python3 bench/bench.py --vs {{other}} --scale {{scale}} {{programs}}

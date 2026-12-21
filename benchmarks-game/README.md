@@ -69,6 +69,43 @@ sizes so that a full run, with every program timed on all cores and on one, stay
 short: each Beamtalk program here takes under 6 s on all cores and at most 44 s on
 one (fannkuch-redux). `bench/bench.py --scale game` runs the Game's own sizes.
 
+## Comparing two builds (A/B)
+
+**Do not judge a change to the compiler or runtime from one run of each build.**
+The JIT places every module's code at an address that depends on what was loaded
+before it, so adding, removing or resizing any unrelated module moves the hot
+loop's machine code, and one build's time can change by tens of percent with no
+change to the code it runs. BT-6661 is the case: binary-trees looked 17% slower
+after BT-6629 on one machine, with identical call counts, and across many layouts
+the two builds had the same best and nearly the same median. A repeated run of one
+build only repeats its one layout, so it does not show this.
+
+`bench/bench.py --vs OTHER` times the programs under several code layouts per
+build instead. Each layout loads an unrelated module of N trivial functions
+before anything else (`ERL_AFLAGS="-pa DIR -s padN start"`, N from 0 to 509; 13
+layouts by default, `--layouts N` for fewer). It prints, per program and for all
+cores and one core, each build's best, median and worst time across layouts, the
+difference of the bests and of the medians, and a verdict: the builds are the
+same when both differ by at most 3%. The spread (worst over best) is how large a
+single-layout difference can be by layout alone.
+
+```bash
+just bench-ab /path/to/other/beamtalk binary-trees    # A = beamtalk on PATH, B = the argument
+python3 bench/bench.py --beamtalk /path/a/beamtalk --vs /path/b/beamtalk --layouts 7 --runs 1
+```
+
+Each build gets its own copy of the package under `_build/bench/sweep`, so neither
+rebuilds the other's output, and the two builds are timed alternately per layout so
+machine drift does not fall on one. **Cost:** each program is run builds x layouts x
+{all cores, one core} x runs times: 13 layouts, two builds and `--runs 1` is 52 runs
+per program, plus 52 do-nothing runs once for the whole sweep (start-up is measured
+per build, core count and layout, not per program). On a 4-vCPU container binary-trees
+at depth 20 took about 17 minutes, so use `--scale smoke` for a check and name the
+programs you care about.
+Times under 0.3 s are reported as too short to compare. A plain run
+(`just bench`, no `--vs`) is unchanged and fine for a quick look at one build, not
+for deciding whether a change made something slower.
+
 Reading the ratios:
 
 - **Both sides use every core where the Game's Erlang program does.**
