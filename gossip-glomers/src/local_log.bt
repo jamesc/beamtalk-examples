@@ -1,0 +1,79 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// The messages of a poll: for each key, `[offset, message]` pairs.
+type PolledMessages = Dictionary(String, List(List(JsonValue)))
+
+/// LocalLog — append-only logs in one node's memory, one per key, with each
+/// key's committed offset.
+///
+/// Offsets are dense from 0. It is an actor, so appends to a key take
+/// offsets one after another with no coordination.
+///
+/// ## Examples
+/// ```beamtalk
+/// log := LocalLog spawn
+/// log append: 10 to: "k"                   // => 0
+/// log append: 11 to: "k"                   // => 1
+/// log poll: #{"k" => 1}                    // => #{"k" => #(#(1, 11))}
+/// log commit: #{"k" => 1}                  // => #{"k" => 1}
+/// log committed: #("k", "other")           // => #{"k" => 1}
+/// ```
+Actor subclass: LocalLog
+  /// Each key's messages, by offset.
+  state: logs :: Dictionary(String, Dictionary(Integer, JsonValue)) = #{}
+  /// Each key's next offset.
+  state: lengths :: Dictionary(String, Integer) = #{}
+  /// Each key's committed offset.
+  state: commits :: Dictionary(String, Integer) = #{}
+
+  /// The most messages a poll answers for one key; a client polls again for
+  /// the rest.
+  class pollLimit -> Integer => 100
+
+  /// Append `msg` to `key`'s log, and answer its offset.
+  append: msg :: JsonValue to: key :: String -> Integer =>
+    offset := self.lengths at: key ifAbsent: [0]
+    entries := self.logs at: key ifAbsent: [#{}]
+    self.logs := self.logs at: key put: (entries at: offset put: msg)
+    self.lengths := self.lengths at: key put: offset + 1
+    offset
+
+  /// For each key in `offsets`, the messages from its offset on.
+  poll: offsets :: Dictionary(String, Integer) -> PolledMessages =>
+    offsets keys
+      inject: #{}
+      into: [:polled :key :: String |
+        polled at: key put: (self entriesOf: key from: (offsets at: key))
+      ]
+
+  /// `key`'s messages from `from` on, at most `pollLimit` of them.
+  entriesOf: key :: String from: from :: Integer -> List(List(JsonValue)) =>
+    entries := self.logs at: key ifAbsent: [#{}]
+    length := self.lengths at: key ifAbsent: [0]
+    last := length < (from + LocalLog pollLimit)
+      ifTrue: [length]
+      ifFalse: [from + LocalLog pollLimit]
+    start := from < 0 ifTrue: [0] ifFalse: [from]
+    start >= last ifTrue: [^#()]
+    (start to: last - 1) asList collect: [:offset :: Integer | #(offset, entries at: offset)]
+
+  /// Raise each key's committed offset to the one in `offsets` (never lower).
+  commit: offsets :: Dictionary(String, Integer) -> Dictionary(String, Integer) =>
+    offsets keys do: [:key :: String |
+      offset := offsets at: key
+      (self.commits at: key ifAbsent: [-1]) < offset
+        ifTrue: [self.commits := self.commits at: key put: offset]
+    ]
+    offsets
+
+  /// The committed offsets of those of `keys` that have one.
+  committed: keys :: List(String) -> Dictionary(String, Integer) =>
+    keys
+      inject: #{}
+      into: [:found :key :: String |
+        self.commits
+          at: key
+          ifPresent: [:offset :: Integer | found at: key put: offset]
+          ifAbsent: [found]
+      ]

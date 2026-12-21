@@ -1,0 +1,19 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// LogBackend — where a Kafka-style node keeps its logs: in memory
+/// (`LocalLog`), in Maelstrom's `lin-kv` (`LinKvLog`), or split among the
+/// nodes by key (`OwnedLog`). `KafkaLog`'s handlers speak only this.
+Protocol define: LogBackend
+  /// Append `msg` to `key`'s log, and answer its offset.
+  append: msg :: JsonValue to: key :: String -> Integer
+
+  /// For each key in `offsets`, messages from its offset on.
+  poll: offsets :: Dictionary(String, Integer) -> PolledMessages
+
+  /// Raise each key's committed offset to the one in `offsets`, and answer
+  /// `offsets`.
+  commit: offsets :: Dictionary(String, Integer) -> Dictionary(String, Integer)
+
+  /// The committed offsets of those of `keys` that have one.
+  committed: keys :: List(String) -> Dictionary(String, Integer)

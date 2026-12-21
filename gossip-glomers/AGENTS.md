@@ -25,11 +25,18 @@ gossip-glomers/
 │   ├── broadcast_state.bt  # BroadcastState — what a broadcast node and its neighbours have (an Actor)
 │   ├── kv_store.bt         # KvStore — a client of Maelstrom's seq-kv / lin-kv
 │   ├── grow_only_counter.bt  # GrowOnlyCounter — challenge 4
-│   └── counter_shard.bt    # CounterShard — one node's total, written to seq-kv (an Actor)
+│   ├── counter_shard.bt    # CounterShard — one node's total, written to seq-kv (an Actor)
+│   ├── json_shape.bt       # JsonShape — narrows JSON values to Integer, String, List, map
+│   ├── kafka_log.bt        # KafkaLog — challenge 5 (5a–5c)
+│   ├── log_backend.bt      # LogBackend — the protocol KafkaLog's backends speak
+│   ├── local_log.bt        # LocalLog — logs in memory (an Actor); defines PolledMessages
+│   ├── lin_kv_log.bt       # LinKvLog — logs in lin-kv (5b)
+│   └── owned_log.bt        # OwnedLog — each key on its owner node, forwarded to (5c)
 └── test/
     ├── maelstrom_node_test.bt
     ├── broadcast_test.bt
-    └── grow_only_counter_test.bt
+    ├── grow_only_counter_test.bt
+    └── kafka_log_test.bt
 ```
 
 ## Rules for this package

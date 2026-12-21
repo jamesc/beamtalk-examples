@@ -1,0 +1,98 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// LinKvLog — logs kept in Maelstrom's linearizable `lin-kv`, shared by
+/// every node (challenge 5b).
+///
+/// Each key has a counter, `next-<key>`; a send takes the next offset with
+/// a compare-and-set on it (retrying when another node got there first),
+/// then writes the message to `entry-<key>-<offset>`. A poll reads entries
+/// from its offset until one is missing: an offset that is taken but not
+/// yet written ends the poll there, so a poll never skips one. A commit
+/// raises `committed-<key>` with a compare-and-set, never lowering it.
+///
+/// Every step is an RPC to `lin-kv`, and a poll costs one per message: this
+/// is the simple, slow way. `OwnedLog` (5c) is the fast one.
+///
+/// ## Examples
+/// ```beamtalk
+/// LinKvLog nextKey: "k"            // => "next-k"
+/// LinKvLog entryKey: "k" at: 3     // => "entry-k-3"
+/// LinKvLog committedKey: "k"       // => "committed-k"
+/// ```
+Value subclass: LinKvLog
+  /// The store, through this node.
+  field: store :: KvStore
+
+  /// How many messages a poll reads for one key, at most.
+  class pollLimit -> Integer => 10
+
+  /// The key of `key`'s offset counter.
+  class nextKey: key :: String -> String => "next-{key}"
+
+  /// The key of the message at `offset` in `key`'s log.
+  class entryKey: key :: String at: offset :: Integer -> String =>
+    "entry-{key}-{offset}"
+
+  /// The key of `key`'s committed offset.
+  class committedKey: key :: String -> String => "committed-{key}"
+
+  append: msg :: JsonValue to: key :: String -> Integer =>
+    offset := self takeOffsetOf: key
+    entry := LinKvLog entryKey: key at: offset
+    [(self.store write: entry value: msg) isOk] whileFalse: [nil]
+    offset
+
+  /// The next offset of `key`, taken for this caller alone. A read that
+  /// fails raises (the handler answers the client with an error); a
+  /// compare-and-set that loses tries again.
+  takeOffsetOf: key :: String -> Integer =>
+    counter := LinKvLog nextKey: key
+    current := JsonShape integer: ((self.store read: counter ifAbsent: 0) unwrap)
+    (self.store cas: counter from: current to: current + 1 create: true) isOk
+      ifTrue: [current]
+      ifFalse: [self takeOffsetOf: key]
+
+  poll: offsets :: Dictionary(String, Integer) -> PolledMessages =>
+    offsets keys
+      inject: #{}
+      into: [:polled :key :: String |
+        polled at: key put: (self entriesOf: key from: (offsets at: key))
+      ]
+
+  /// `key`'s messages from `from` on, up to the first missing one.
+  entriesOf: key :: String from: from :: Integer -> List(List(JsonValue)) =>
+    entries := #()
+    offset := from
+    [entries size < LinKvLog pollLimit] whileTrue: [
+      (self.store read: (LinKvLog entryKey: key at: offset)) match: [
+        Result ok: msg -> entries := entries add: #(offset, msg);
+        Result error: _ -> ^entries
+      ]
+      offset := offset + 1
+    ]
+    entries
+
+  commit: offsets :: Dictionary(String, Integer) -> Dictionary(String, Integer) =>
+    offsets keys
+      do: [:key :: String | self raise: (LinKvLog committedKey: key) to: (offsets at: key)]
+    offsets
+
+  /// Raise the integer at `counter` to `offset`, unless it is there
+  /// already; answer what it is now.
+  raise: counter :: String to: offset :: Integer -> Integer =>
+    current := JsonShape integer: ((self.store read: counter ifAbsent: -1) unwrap)
+    current >= offset ifTrue: [^current]
+    (self.store cas: counter from: current to: offset create: true) isOk
+      ifTrue: [offset]
+      ifFalse: [self raise: counter to: offset]
+
+  committed: keys :: List(String) -> Dictionary(String, Integer) =>
+    keys
+      inject: #{}
+      into: [:found :key :: String |
+        (self.store read: (LinKvLog committedKey: key)) match: [
+          Result ok: offset -> found at: key put: (JsonShape integer: offset);
+          Result error: _ -> found
+        ]
+      ]

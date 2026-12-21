@@ -1,0 +1,101 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// OwnedLog — logs split among the nodes by key (challenges 5a and 5c).
+///
+/// Every key has one owner, picked by hashing the key over the cluster's
+/// node ids, and only the owner keeps that key's log and committed offset,
+/// in its `LocalLog`. A node answers a request for keys it owns from its own
+/// log, and forwards the rest to their owners as the same request (`send`,
+/// `poll`, `commit_offsets`, `list_committed_offsets`) with just their keys,
+/// which the owner answers from its log in turn. So the nodes never need to
+/// agree on anything: each key's offsets come from one actor, one after
+/// another.
+///
+/// A send costs at most one round trip between nodes, and nothing at all
+/// when the client sent it to the owner. It assumes nodes do not crash, as
+/// Maelstrom's `kafka` workload does not crash them: an owner's log lives in
+/// its memory.
+///
+/// ## Examples
+/// ```beamtalk
+/// OwnedLog ownerOf: "1" among: #("n0", "n1")    // => "n1"
+/// OwnedLog ownerOf: "2" among: #("n0", "n1")    // => "n0"
+/// OwnedLog ownerOf: "2" among: #("n0")          // => "n0"
+/// ```
+Value subclass: OwnedLog
+  /// The node, to find the cluster and forward requests.
+  field: node :: MaelstromNode
+  /// The logs this node owns.
+  field: local :: LocalLog
+
+  /// The node of `ids` that owns `key`.
+  class ownerOf: key :: String among: ids :: List(String) -> String =>
+    hash := key asCharlist inject: 0 into: [:sum :: Integer :code :: Integer | sum + code]
+    ids at: hash % ids size + 1
+
+  /// The part of `offsets` whose keys are in `keys`.
+  class only: keys :: List(String)
+      of: offsets :: Dictionary(String, Integer) -> Dictionary(String, Integer) =>
+    keys inject: #{} into: [:part :key :: String | part at: key put: (offsets at: key)]
+
+  /// The node that owns `key`.
+  ownerOf: key :: String -> String =>
+    OwnedLog ownerOf: key among: self.node nodeIds
+
+  /// `keys`, grouped by their owners.
+  byOwner: keys :: List(String) -> Dictionary(String, List(String)) =>
+    keys
+      inject: #{}
+      into: [:groups :key :: String |
+        owner := self ownerOf: key
+        groups at: owner put: ((groups at: owner ifAbsent: [#()]) add: key)
+      ]
+
+  /// Forward `body` to `owner`, and answer its reply's body.
+  forward: body :: Body to: owner :: String -> Body =>
+    (self.node rpc: owner body: body timeout: 2000) unwrap
+
+  append: msg :: JsonValue to: key :: String -> Integer =>
+    owner := self ownerOf: key
+    owner =:= self.node id ifTrue: [^self.local append: msg to: key]
+    reply := self forward: #{"type" => "send", "key" => key, "msg" => msg} to: owner
+    JsonShape integer: (reply at: "offset")
+
+  poll: offsets :: Dictionary(String, Integer) -> PolledMessages =>
+    groups := self byOwner: offsets keys
+    groups keys
+      inject: #{}
+      into: [:polled :owner :: String |
+        part := OwnedLog only: (groups at: owner) of: offsets
+        polled merge: (self poll: part at: owner)
+      ]
+
+  /// Poll `offsets`, all of whose keys `owner` owns.
+  poll: offsets :: Dictionary(String, Integer) at: owner :: String -> PolledMessages =>
+    owner =:= self.node id ifTrue: [^self.local poll: offsets]
+    reply := self forward: #{"type" => "poll", "offsets" => offsets} to: owner
+    (JsonShape map: (reply at: "msgs"))
+      collect: [:entries | (JsonShape list: entries) collect: [:pair | JsonShape list: pair]]
+
+  commit: offsets :: Dictionary(String, Integer) -> Dictionary(String, Integer) =>
+    groups := self byOwner: offsets keys
+    groups keys do: [:owner :: String |
+      part := OwnedLog only: (groups at: owner) of: offsets
+      owner =:= self.node id
+        ifTrue: [self.local commit: part]
+        ifFalse: [self forward: #{"type" => "commit_offsets", "offsets" => part} to: owner]
+    ]
+    offsets
+
+  committed: keys :: List(String) -> Dictionary(String, Integer) =>
+    groups := self byOwner: keys
+    groups keys
+      inject: #{}
+      into: [:found :owner :: String | found merge: (self committed: (groups at: owner) at: owner)]
+
+  /// The committed offsets of `keys`, all of which `owner` owns.
+  committed: keys :: List(String) at: owner :: String -> Dictionary(String, Integer) =>
+    owner =:= self.node id ifTrue: [^self.local committed: keys]
+    reply := self forward: #{"type" => "list_committed_offsets", "keys" => keys} to: owner
+    JsonShape integerMap: (reply at: "offsets")
