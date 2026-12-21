@@ -1,0 +1,32 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// Echo — challenge 1: answer every `echo` with what it carried.
+///
+/// ```bash
+/// ./run echo
+/// ```
+///
+/// ## Examples
+/// ```beamtalk
+/// out := LineBuffer spawn
+/// node := Echo setUp: (MaelstromNode writingTo: out)
+/// node receive: (Cluster init: "n1" of: #("n1"))
+/// node receive: "\{\"src\":\"c1\",\"dest\":\"n1\",\"body\":\{\"type\":\"echo\",\"msg_id\":2,\"echo\":\"hi\"}}"
+/// (out await: 2) last
+/// // => "\{\"body\":\{\"echo\":\"hi\",\"in_reply_to\":2,\"msg_id\":2,\"type\":\"echo_ok\"},\"dest\":\"c1\",\"src\":\"n1\"}"
+/// ```
+Object subclass: Echo
+
+  /// The entry point: a node on standard input and output.
+  class main: _args :: List(String) -> Nil =>
+    MaelstromNode serve: (self setUp: MaelstromNode spawn)
+
+  /// `node`, with the handlers of this challenge.
+  class setUp: node :: MaelstromNode -> MaelstromNode =>
+    node
+      handle: "echo"
+      with: [:msg :: MaelstromMessage |
+        node reply: msg with: #{"type" => "echo_ok", "echo" => (msg at: "echo")}
+      ]
+    node

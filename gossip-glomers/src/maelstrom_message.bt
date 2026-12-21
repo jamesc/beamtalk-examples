@@ -1,0 +1,111 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// MaelstromMessage — one message of Maelstrom's protocol.
+///
+/// Every message is one line of JSON: `{"src": …, "dest": …, "body": {…}}`.
+/// The body's `type` names the message, `msg_id` numbers a request, and
+/// `in_reply_to` names the request a reply answers. See Maelstrom's
+/// `doc/protocol.md`.
+///
+/// ## Examples
+/// ```beamtalk
+/// line := "\{\"src\":\"c1\",\"dest\":\"n1\",\"body\":\{\"type\":\"echo\",\"msg_id\":1,\"echo\":\"hi\"}}"
+/// msg := (MaelstromMessage parse: line) unwrap
+/// msg type                        // => "echo"
+/// msg msgId                       // => 1
+/// msg src                         // => "c1"
+/// (msg at: "echo")                // => "hi"
+/// (msg replyWith: #{"type" => "echo_ok"} id: 7) dest   // => "c1"
+/// ```
+Value subclass: MaelstromMessage
+  /// The node or client that sent the message.
+  field: src :: String = ""
+  /// The node or client it is for.
+  field: dest :: String = ""
+  /// Its body.
+  field: body :: Body = #{}
+
+  /// Read one line of Maelstrom's protocol; an error names what is wrong.
+  ///
+  /// ## Examples
+  /// ```beamtalk
+  /// (MaelstromMessage parse: "not json") isError          // => true
+  /// (MaelstromMessage parse: "[1, 2]") isError            // => true
+  /// (MaelstromMessage parse: "\{\"src\":\"a\",\"dest\":\"b\",\"body\":\{}}") isOk   // => true
+  /// ```
+  class parse: line :: String -> Result(MaelstromMessage, String) =>
+    (Json parse: line) match: [
+      Result ok: json -> self fromJson: json;
+      Result error: _ -> Result error: "not JSON: {line}"
+    ]
+
+  /// A message from parsed JSON, if it has the shape of one.
+  class fromJson: json :: JsonValue -> Result(MaelstromMessage, String) =>
+    json match: [
+      #{"src" => src :: String, "dest" => dest :: String, "body" => body :: Dictionary} ->
+        Result ok: (self src: src dest: dest body: body);
+      _ -> Result error: "not a Maelstrom message: {json}"
+    ]
+
+  /// The message's type, such as `"echo"` or `"read_ok"`.
+  type -> String => self.body at: "type" ifAbsent: [""]
+
+  /// The request's id, or nil if it has none.
+  msgId -> Integer | Nil => self.body at: "msg_id" ifAbsent: [nil]
+
+  /// The id of the request this replies to, or nil if it is not a reply.
+  inReplyTo -> Integer | Nil => self.body at: "in_reply_to" ifAbsent: [nil]
+
+  /// Whether this is an error reply.
+  isError -> Boolean => self type =:= "error"
+
+  /// The body field `key`; raises if it is missing.
+  at: key :: String -> JsonValue => self.body at: key
+
+  /// The body field `key`, or what `block` answers if it is missing.
+  at: key :: String ifAbsent: block :: Block(JsonValue) -> JsonValue =>
+    self.body at: key ifAbsent: block
+
+  /// The body field `key`, a string; raises if it is missing or is not one.
+  stringAt: key :: String -> String =>
+    (self.body at: key) match: [
+      s :: String -> s;
+      other -> self error: "{key} is not a string: {other}"
+    ]
+
+  /// The body field `key`, an integer; raises if it is missing or is not one.
+  integerAt: key :: String -> Integer =>
+    (self.body at: key) match: [
+      n :: Integer -> n;
+      other -> self error: "{key} is not an integer: {other}"
+    ]
+
+  /// The body field `key`, a list; raises if it is missing or is not one.
+  listAt: key :: String -> List(JsonValue) =>
+    (self.body at: key) match: [
+      list :: List -> list;
+      other -> self error: "{key} is not a list: {other}"
+    ]
+
+  /// The body field `key`, a list of strings; raises if it is not one.
+  stringsAt: key :: String -> List(String) =>
+    (self listAt: key) collect: [:each |
+      each match: [
+        s :: String -> s;
+        other -> self error: "{key} holds a non-string: {other}"
+      ]
+    ]
+
+  /// A reply to this message with `replyBody`, numbered `id`.
+  replyWith: replyBody :: Body id: id :: Integer -> MaelstromMessage =>
+    numbered := replyBody at: "msg_id" put: id
+    answering := self msgId ifNil: [numbered] ifNotNil: [:req | numbered at: "in_reply_to" put: req]
+    MaelstromMessage src: self.dest dest: self.src body: answering
+
+  /// The message as JSON, for `Json generate:`.
+  asJson -> Dictionary(String, Object) =>
+    #{"src" => self.src, "dest" => self.dest, "body" => self.body}
+
+  /// The message as one line of the protocol (no newline).
+  asLine -> String => Json generate: self

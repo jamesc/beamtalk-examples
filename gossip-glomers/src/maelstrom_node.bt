@@ -1,0 +1,255 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// MaelstromNode — one node of a Maelstrom test: its I/O, its message ids,
+/// and the routing of replies to the requests that wait for them.
+///
+/// A program registers a handler per message type with `handle:with:`, then
+/// hands it standard input with `MaelstromNode serve:`. The node answers `init`
+/// itself. Every other message goes to its type's handler, which runs in a
+/// process of its own: it may block on an RPC (`rpc:body:`) without holding
+/// up the node, which goes on routing other messages and the reply it
+/// waits for. A message of a type with no handler gets a `not-supported`
+/// error.
+///
+/// An RPC parks its caller (`deferReply`) under the request's `msg_id`.
+/// The reply whose `in_reply_to` names that id answers it, with
+/// `Result ok:` and the reply's body, or `Result error:` and an `RpcError`
+/// for an error reply. If none comes in time, a timer answers it with
+/// `RpcError timeout`. A reply that nobody waits for any more, because it
+/// came too late or answers a plain `send:body:`, goes to the handler for
+/// its type if there is one, and is otherwise dropped.
+///
+/// All output goes through the node's process, one line per message, so
+/// lines from different handlers never interleave.
+///
+/// ## Examples
+/// ```beamtalk
+/// out := LineBuffer spawn
+/// node := MaelstromNode writingTo: out
+/// node handle: "echo" with: [:msg | node reply: msg with: #{"type" => "echo_ok", "echo" => (msg at: "echo")}]
+/// node receive: "\{\"src\":\"c0\",\"dest\":\"n1\",\"body\":\{\"type\":\"init\",\"msg_id\":1,\"node_id\":\"n1\",\"node_ids\":[\"n1\"]}}"
+/// node receive: "\{\"src\":\"c1\",\"dest\":\"n1\",\"body\":\{\"type\":\"echo\",\"msg_id\":5,\"echo\":\"hi\"}}"
+/// (out await: 2) size     // => 2
+/// node id                 // => "n1"
+/// ```
+Server subclass: MaelstromNode
+  /// This node's id, such as `"n1"`; empty until `init`.
+  state: id :: String = ""
+  /// The ids of every node in the cluster, this one included.
+  state: nodeIds :: List(String) = #()
+  /// The last `msg_id` this node used.
+  state: lastMsgId :: Integer = 0
+  /// The handler for each message type.
+  state: handlers :: Dictionary(String, Handler) = #{}
+  /// What to run once `init` has come, such as starting a gossip timer.
+  state: onInit :: List(Block(Object)) = #()
+  /// RPCs waiting for a reply, by `msg_id`: the parked caller and its timer.
+  state: pending :: Dictionary(Integer, Tuple) = #{}
+  /// Whether standard input has ended.
+  state: inputEnded :: Boolean = false
+  /// Who waits for standard input to end (see `serve:`).
+  state: endWaiters :: List(ReplyTo) = #()
+  /// Where lines go: a `LineBuffer` in tests, or else standard output.
+  state: output :: LineBuffer | Nil = nil
+  /// Standard output, when lines go there.
+  state: stdout :: FileHandle | Nil = nil
+
+  /// A node writing to `buffer` instead of standard output, for tests.
+  class writingTo: buffer :: LineBuffer -> MaelstromNode =>
+    self spawnWith: #{#output => buffer}
+
+  /// Read standard input into `node`, one message a line, and answer when
+  /// it ends.
+  ///
+  /// A process of its own reads the lines, and the caller (a program's
+  /// `main:`) waits on the node until the input ends. Two things that hang
+  /// shape the I/O. While a process waits in `Console readLine`, a
+  /// `Console printLine:` from any other process waits too, so the node
+  /// writes standard output through a file handle on `/dev/stdout`. And
+  /// while a process waits reading `/dev/stdin` as a file, loading a class
+  /// waits too (so does raising an error), so the reader uses `Console`.
+  class serve: node :: MaelstromNode -> Nil =>
+    [MaelstromNode read: node] fork
+    (node withTimeout: #infinity) awaitEndOfInput
+    nil
+
+  /// Read standard input into `node` until it ends, then tell it so.
+  class read: node :: MaelstromNode -> Nil =>
+    line := Console readLine
+    [line notNil] whileTrue: [
+      node receive: line!
+      line := Console readLine
+    ]
+    node endOfInput!
+    nil
+
+  /// Run `handler` on `msg` in a new process. If it raises, the error goes
+  /// to the log and, when `msg` is a request, back to its sender as a crash.
+  class run: handler :: Handler on: msg :: MaelstromMessage for: node :: MaelstromNode -> Nil =>
+    [
+      [handler value: msg]
+        on: Error
+        do: [:e :: Error |
+          node log: "{msg type} handler failed: {e message}"
+          msg msgId
+            ifNotNil: [:_ :: Integer | node reply: msg with: (RpcError crash: e message) asBody]
+        ]
+    ] fork
+    nil
+
+  /// Open standard output, unless lines go to a buffer.
+  initialize -> Nil =>
+    self.output ifNil: [self.stdout := (File open: "/dev/stdout" mode: #append) unwrap]
+    nil
+
+  // === Setting up ===
+
+  /// Run `handler` for each message of type `type`.
+  handle: type :: String with: handler :: Handler -> Nil =>
+    self.handlers := self.handlers at: type put: handler
+    nil
+
+  /// Run `block` once the node knows its id and its peers.
+  afterInit: block :: Block(Object) -> Nil =>
+    self.onInit := self.onInit add: block
+    nil
+
+  /// Answer once standard input has ended.
+  awaitEndOfInput -> Nil =>
+    self.inputEnded ifTrue: [^nil]
+    self.endWaiters := self.endWaiters add: self deferReply
+    nil
+
+  /// Standard input has ended: answer whoever waits for that.
+  endOfInput -> Nil =>
+    self.inputEnded := true
+    self.endWaiters do: [:waiter :: ReplyTo | waiter reply: nil]
+    self.endWaiters := #()
+    nil
+
+  // === Who we are ===
+
+  /// This node's id; empty until `init`.
+  id -> String => self.id
+
+  /// The ids of every node in the cluster.
+  nodeIds -> List(String) => self.nodeIds
+
+  /// The ids of every other node.
+  peers -> List(String) => self.nodeIds reject: [:each | each =:= self.id]
+
+  // === Receiving ===
+
+  /// Take one line of input: answer `init`, wake the RPC a reply is for, or
+  /// start the handler for the message's type.
+  receive: line :: String -> Nil =>
+    (MaelstromMessage parse: line) match: [
+      Result ok: msg -> self route: msg;
+      Result error: reason -> self log: reason
+    ]
+    nil
+
+  /// Send `msg` where it belongs.
+  route: msg :: MaelstromMessage -> Nil =>
+    replyTo := msg inReplyTo
+    (replyTo notNil and: [self.pending includesKey: replyTo])
+      ifTrue: [^self resolve: replyTo with: msg]
+    msg type =:= "init" ifTrue: [^self init: msg]
+    self dispatch: msg
+
+  /// Learn who we are from `msg`, an `init`, and acknowledge it.
+  init: msg :: MaelstromMessage -> Nil =>
+    self.id := msg stringAt: "node_id"
+    self.nodeIds := msg stringsAt: "node_ids"
+    self reply: msg with: #{"type" => "init_ok"}
+    self.onInit do: [:block | block fork]
+    nil
+
+  /// Run the handler for `msg`'s type in a process of its own.
+  dispatch: msg :: MaelstromMessage -> Nil =>
+    self.handlers
+      at: msg type
+      ifPresent: [:handler :: Handler | MaelstromNode run: handler on: msg for: self]
+      ifAbsent: [
+        msg inReplyTo
+          ifNil: [self reply: msg with: (RpcError notSupported: "no handler for {msg type}") asBody]
+      ]
+    nil
+
+  // === Sending ===
+
+  /// Send `body` to `dest`, expecting no reply.
+  send: dest :: String body: body :: Body -> Nil =>
+    self emit: (MaelstromMessage src: self.id dest: dest body: body)
+
+  /// Reply to `msg` with `body`.
+  reply: msg :: MaelstromMessage with: body :: Body -> Nil =>
+    self emit: (msg replyWith: body id: self nextMsgId)
+
+  /// Send `body` to `dest` and answer its reply's body, or an `RpcError`
+  /// for an error reply or after a second with no reply.
+  rpc: dest :: String body: body :: Body -> Result(Body, RpcError) =>
+    self rpc: dest body: body timeout: 1000
+
+  /// Send `body` to `dest` and answer its reply's body, or an `RpcError`
+  /// for an error reply or after `ms` milliseconds with no reply.
+  ///
+  /// The caller waits in a synchronous send, which itself times out after
+  /// 5 seconds: for an `ms` near that, send this through `withTimeout:`.
+  rpc: dest :: String body: body :: Body timeout: ms :: Integer -> Result(Body, RpcError) =>
+    msgId := self nextMsgId
+    timer := Timer send: {#rpcTimeout, msgId} to: self after: ms
+    self.pending := self.pending at: msgId put: {self deferReply, timer}
+    self emit: (MaelstromMessage src: self.id dest: dest body: (body at: "msg_id" put: msgId))
+    nil
+
+  /// Answer the RPC `msgId` with `reply`.
+  resolve: msgId :: Integer with: reply :: MaelstromMessage -> Nil =>
+    {replyTo, timer} := self.pending at: msgId
+    self.pending := self.pending removeKey: msgId
+    timer cancel
+    replyTo reply: (reply isError
+      ifTrue: [Result error: (RpcError fromBody: reply body)]
+      ifFalse: [Result ok: reply body]
+    )
+    nil
+
+  /// A timer's message: an RPC that waited too long.
+  handleInfo: info =>
+    info match: [
+      {#rpcTimeout, msgId} -> self expire: msgId;
+      _ -> nil
+    ]
+
+  /// Answer the RPC `msgId`, if it still waits, with a timeout.
+  expire: msgId :: Integer -> Nil =>
+    self.pending
+      at: msgId
+      ifPresent: [:entry :: Tuple |
+        {replyTo, _} := entry
+        replyTo reply: (Result error: RpcError timeout)
+      ]
+    self.pending := self.pending removeKey: msgId
+    nil
+
+  /// How many RPCs are waiting for a reply.
+  pendingCount -> Integer => self.pending size
+
+  /// Write a line to standard error, Maelstrom's log.
+  log: text :: String -> Nil => Console errorLine: "{self.id}: {text}"
+
+  /// A number no other send of `nextMsgId` to this node answers: the next
+  /// `msg_id`.
+  nextMsgId -> Integer =>
+    self.lastMsgId := self.lastMsgId + 1
+    self.lastMsgId
+
+  // === Private ===
+
+  /// Write `msg` as one line.
+  emit: msg :: MaelstromMessage -> Nil =>
+    line := msg asLine
+    self.output ifNotNil: [:buffer :: LineBuffer | ^buffer write: line]
+    self.stdout ifNotNil: [:out :: FileHandle | out writeLine: line]
+    nil

@@ -1,0 +1,9 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// The body of a Maelstrom message: a JSON object.
+type Body = Dictionary(String, JsonValue)
+
+/// A handler for one type of message. It runs in a process of its own, so
+/// it may block on RPCs.
+type Handler = Block(MaelstromMessage, Object)
