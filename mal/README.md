@@ -104,9 +104,9 @@ tokens (`#("(" | rest)`, `#("~@" | rest)`, …).
 ### Special forms without `super`
 
 Each step adds special forms, so the obvious design is for each step to
-override `eval:in:`, handle its own forms and send the rest to `super`. A
-`super` send costs about five times a self-send, though, and by step A every
-evaluation would make nine of them. Instead `Step2Eval` names every special
+override `eval:in:`, handle its own forms and send the rest to `super`. When
+this was written a `super` send cost about five times a self-send (BT-6570,
+since fixed), and by step A every evaluation would make nine of them. Instead `Step2Eval` names every special
 form MAL will have, in one `match:` on the symbol's name, and sends each to a
 method of its own (`evalIf:in:`, `evalTry:in:`, …). Until its step, a form's
 method treats it as an ordinary call; the step that adds the form overrides
@@ -170,24 +170,20 @@ the BEAM and the compiled package.
 
 ## Language issues found
 
-Each of these was hit while writing this, and is filed:
+Each of these was hit while writing this, filed, and has since been fixed:
 
-- **Command-line arguments arrive as binaries, not `String`.** `main:` is
-  declared to take `List(String)`, but `++` on an argument fails with
-  "Type error in 'string_to_binary'". `Step0Repl class>>main:` converts each
-  one with `asStringUnchecked`. Filed as BT-6569; the conversion can go once
-  it is fixed.
-- **`super` sends cost about five times a self-send**, in `Value` and
-  `Actor` classes alike (about 0.75 µs against 0.13 µs on an actor and
-  0.035 µs on a value). That shaped the special-form dispatch above. Filed
-  as BT-6570; the dispatch is worth keeping either way, as it puts every
-  special form in one place.
-- **An `Error` subclass's instance methods are not understood by the
-  exceptions it raises.** `MyErr signal: "x"` raises an exception whose
-  class is `MyErr`, but `e respondsTo: #extra` is false for a method `extra`
-  that `MyErr` defines. So `MalThrown` carries its value as the exception's
-  `reason` (`signal:reason:`), not in a method of its own. Filed as
-  BT-6571; once it is fixed, `MalThrown` can have a `value` method.
+- **Command-line arguments arrived as binaries, not `String`** (BT-6569).
+  `main:` is declared to take `List(String)`, but `++` on an argument failed
+  with "Type error in 'string_to_binary'", so `Step0Repl class>>main:`
+  converted each one with `asStringUnchecked`. The conversion is gone.
+- **`super` sends cost about five times a self-send** (BT-6570), in `Value`
+  and `Actor` classes alike (about 0.75 µs against 0.13 µs on an actor and
+  0.035 µs on a value). That shaped the special-form dispatch above, which is
+  worth keeping either way, as it puts every special form in one place.
+- **An `Error` subclass's instance methods were not understood by the
+  exceptions it raises** (BT-6571). `MalThrown` now has a `value` method.
+  Exceptions still have no fields, so the value itself travels as the
+  exception's `reason` (`signal:reason:`).
 
 And some rules that shaped the code without being bugs:
 

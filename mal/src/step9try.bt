@@ -36,6 +36,4 @@ typed Step8Macros subclass: Step9Try
   /// What `catch*` binds for `e`.
   caught: e :: Error -> MalValue =>
     (e isKindOf: MalThrown) ifFalse: [^e message]
-    // `throw` keeps the MAL value as the exception's reason.
-    value :: MalValue := e reason
-    value
+    e value

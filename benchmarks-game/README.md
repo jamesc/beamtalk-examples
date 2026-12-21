@@ -95,38 +95,48 @@ Reading the ratios:
 - Ports are written the way a Beamtalk programmer would: immutable `Value`
   bodies in n-body, `Array` vectors in spectral-norm, a `Dictionary` of counts in
   k-nucleotide, and arbitrary-precision `Integer`s in pidigits. Output is built
-  as a list of pieces and joined once with `String fromIolist:`, not with `++` in
-  a loop (see hot spot 1, BT-6580).
+  as a list of pieces and joined once with `String fromIolist:` (see hot spot 1).
 
 ## Hot spots
 
 Every program that was more than 3x slower than Erlang in an earlier, single-core
-run of the table was profiled with `tprof` (call time) on a small input; the top finding of each is below. They are
-filed as BT-6580, BT-6581 and BT-6582 and are not fixed here.
+run of the table was profiled with `tprof` (call time) on a small input; the top finding of each is below. They were
+filed as BT-6580, BT-6581 and BT-6582. BT-6580 and BT-6581 are fixed in
+Beamtalk 0.10.0-dev (`0ace9d71f`), the build the table above uses. BT-6582 became
+ADR 0166 (epic BT-6605), of which only the first part, BT-6606, is in that build.
+The figures below are from before those fixes, and the programs have not been
+profiled again since.
 
 1. **`++` on a String in a loop is quadratic** (BT-6580). String `++` compiles to
    `iolist_to_binary([A, B])`, which copies the accumulator each time, so a loop
    that appends is O(n²): 80,000 appends of ten bytes take 807 ms, against 6 ms to
    gather them in a list and join once. A first version of reverse-complement that
    read stdin this way spent 74% of its time in `iolist_to_binary/1`: 8.4 s to read
-   2.5 MB, and about 14 s overall against 2 s now.
+   2.5 MB, and about 14 s overall against 2 s now. **Fixed** (BT-6580): `++` now
+   builds one binary, and 80,000 appends of ten bytes take a few milliseconds.
 2. **Class-side self-sends pay a shadow-flag check on every call** (BT-6582) (binary-trees,
    mandelbrot, spectral-norm). `beamtalk_class_shadow_flags:body_route/2`,
    `direct_call_ok/2` and `shadow_free/2`, `beamtalk_class_dispatch:class_self_direct_ok/4`
    and `persistent_term:get/2` take about 45% of binary-trees (6.4 million
    `self bottomUp:` / `self check:` sends) and about 25% of spectral-norm.
+   **Partly addressed** by BT-6606 (one read per class self-send); the rest is in
+   epic BT-6605.
 3. **Sends to values of unknown class are not dispatched directly** (BT-6582) (fasta,
    k-nucleotide, fannkuch-redux). `Tuple at:`, `List first` / `rest` / `take:` and
    `Dictionary at:put:` / `at:ifAbsent:` on a block parameter or an `at:` result go
    through `beamtalk_primitive:send`, `module_for_value` and the class's
    `dispatch/3`: roughly a quarter to a third of fasta and of k-nucleotide.
-4. **Value accessors were dynamic sends in n-body** (BT-6582; fixed by `List(Body)`, see above). `o x`, `o mass` inside
+   **Partly addressed** by BT-6610 (element types: dynamic sends 52 → 11); the rest
+   is ADR 0166 (epic BT-6605).
+4. **Value accessors were dynamic sends in n-body** (BT-6582). `o x`, `o mass` inside
    `bodies do: [:o | ...]` cost `beamtalk_primitive:send`,
    `beamtalk_class_derived_cache:generation/0`, `persistent_term:get/2` and
    `atomics:get/2` each time: about 25% of the run, on top of the arithmetic.
+   **Fixed** by BT-6610 (`List(Body)`; see Timings).
 5. **`whileTrue:` with `and:` in the condition runs the `and:` block as a closure,
    and the loop threads its locals through `maps:put/3`** (BT-6581) (mandelbrot): 2.2 million
    closure calls and 575,000 map updates for 90,000 pixels, 70% of the run.
+   **Fixed** (BT-6581).
 6. **`String size` is O(n)** (it counts grapheme clusters), so
    `[offset < s size] whileTrue: [...]` is quadratic. That is the documented
    Unicode behaviour, not a bug, so hoist `size` out of loops. Doing that took 88%
@@ -147,8 +157,6 @@ time and were not profiled.
 - `//` starts a comment, so integer division is `div:` (`scaled div: unit`).
 - `Console print:` writes text. Mandelbrot's bitmap is raw bytes, so its `main:`
   goes out through `file:write/2`, the one FFI call in the package.
-- `main:` receives its arguments as plain binaries, not Strings: convert with
-  `args first asStringUnchecked asInteger`.
 - A `Binary` and a `String` with the same bytes are not `=:=` and are different
   `Dictionary` keys. `part:size:` answers a Binary, so k-nucleotide converts each
   key with `asStringUnchecked`.

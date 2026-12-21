@@ -126,12 +126,6 @@ the one-process bottleneck that the single actor imposes.
 
 ## Language and library gaps found
 
-- **`main:` arguments are `Binary`, not `String`.** `beamtalk run Conduit main: 8000`
-  passes `#("8000")`, but each element is a `Binary`, so `args first asInteger`
-  raises `does_not_understand` even though the parameter is typed
-  `List(String)` (BT-6569). `Conduit main:` parses the port with
-  `erlang:binary_to_integer/1`; switch back to `args first asInteger` once
-  BT-6569 is fixed.
 - **`DateTime` has whole seconds only.** There is no millisecond field or
   format token, so `Timestamp` adds the milliseconds itself.
 - **`asBase64Url` always pads.** JWT wants unpadded base64url; `Jwt` strips

@@ -3,18 +3,21 @@
 
 /// MalThrown — a MAL value raised by `throw`.
 ///
-/// The value travels as the exception's `reason`, so `catch*` binds the
-/// value itself, not its printed form. (A method of its own would be
-/// clearer, but an `Error` subclass's instance methods are not understood
-/// by the exceptions it raises: BT-6571. Once that is fixed, `reason` can
-/// give way to a `value` method.)
+/// The message is the value's printed form; `value` answers the value
+/// itself, which is what `catch*` binds.
 ///
 /// ## Examples
 /// ```beamtalk
-/// [MalThrown throw: 42] on: MalThrown do: [:e | e reason]   // => 42
+/// [MalThrown throw: 42] on: MalThrown do: [:e | e value]   // => 42
 /// ```
 typed Error subclass: MalThrown
 
-  /// Raise `value` as a MAL exception.
+  /// Raise `value` as a MAL exception. Exceptions have no fields, so the
+  /// value travels as the exception's `reason`.
   class throw: value :: MalValue -> Never =>
     self signal: (MalPrinter print: value readably: true) reason: value
+
+  /// The MAL value that was thrown.
+  value -> MalValue =>
+    thrown :: MalValue := self reason
+    thrown

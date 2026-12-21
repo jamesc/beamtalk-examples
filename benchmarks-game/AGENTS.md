@@ -34,8 +34,8 @@ benchmarks-game/
   `Parallel all:` (blocks, then `collect: [:r | r unwrap]`). `parallelCollect:` types
   its result as the receiver's element type (BT-6627), so use it only when the block
   answers the same type as the elements.
-- Gather output pieces in a List and join once with `String fromIolist:`;
-  `text := text ++ piece` in a loop is quadratic (see the README's hot spots).
+- Gather output pieces in a List and join once with `String fromIolist:`. (`++` in a
+  loop was quadratic until BT-6580; joining once is still the house style.)
 - `reference/erlang` is copied from the Game and stays unchanged. It is under the Game's
   3-clause BSD license (`reference/LICENSE`). The Game's current site has no Elixir
   programs, so there is no Elixir column.

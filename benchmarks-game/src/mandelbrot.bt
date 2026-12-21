@@ -54,5 +54,5 @@ Value subclass: Mandelbrot
   /// Console writes text, so the bitmap's raw bytes go out through Erlang's
   /// `file:write/2` on standard output.
   class main: args :: List(String) -> Nil =>
-    (Erlang file) write: #standard_io bytes: (self render: args first asStringUnchecked asInteger)
+    (Erlang file) write: #standard_io bytes: (self render: args first asInteger)
     nil
