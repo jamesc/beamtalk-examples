@@ -1,0 +1,94 @@
+# Copyright 2026 James Casey
+# SPDX-License-Identifier: Apache-2.0
+
+# Build and test every package (each top-level directory with a beamtalk.toml)
+# against the latest edge Beamtalk (built from main), installed the way an outside
+# user installs it. The examples follow main and use its newest features, so they
+# need edge, not the last good nightly. beamtalk-uat's J9 canary runs them against
+# whatever toolchain the acceptance gate tests.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Daily, so a Beamtalk change that breaks an example shows up even when
+    # nothing here changed.
+    - cron: '37 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  packages:
+    name: List packages
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        run: |
+          list=$(find . -mindepth 2 -maxdepth 2 -name beamtalk.toml -printf '%h\n' \
+            | sed 's#^\./##' | sort | jq -R . | jq -cs .)
+          if [ "$list" = "[]" ]; then echo "no packages found" >&2; exit 1; fi
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+          echo "Packages: $list"
+
+  package:
+    name: ${{ matrix.package }}
+    needs: packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJson(needs.packages.outputs.list) }}
+    defaults:
+      run:
+        working-directory: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Erlang/OTP
+        uses: erlef/setup-beam@v1
+        with:
+          otp-version: "29"
+
+      - name: Install Beamtalk (edge)
+        working-directory: .
+        run: |
+          curl -fsSL https://beamtalk.dev/install.sh | sudo sh -s -- --edge --prefix /usr/local
+          beamtalk --version
+
+      - name: Format check
+        run: beamtalk fmt-check
+
+      - name: Lint
+        run: beamtalk lint
+
+      - name: Build
+        run: beamtalk build --warnings-as-errors
+
+      - name: Test
+        run: beamtalk test --warnings-as-errors
+
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [packages, package]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          if [ "${{ needs.packages.result }}" != success ] || [ "${{ needs.package.result }}" != success ]; then
+            echo "packages: ${{ needs.packages.result }}, package: ${{ needs.package.result }}" >&2
+            exit 1
+          fi

@@ -19,10 +19,11 @@ supervision trees, the SICP exercises, ...) stay in the main repository under
 
 ## Running one
 
-Install Beamtalk (these packages need the nightly build until 0.10.0 is released):
+Install Beamtalk. These packages follow Beamtalk's `main` branch and use its
+newest features, so install the edge build (built from `main`):
 
 ```bash
-curl -fsSL https://beamtalk.dev/install.sh | sh -s -- --nightly
+curl -fsSL https://beamtalk.dev/install.sh | sh -s -- --edge
 ```
 
 Then, in a package directory:
@@ -38,8 +39,8 @@ Each package's README says how to run it.
 ## Versions
 
 - **Beamtalk:** each `beamtalk.toml` sets `min-beamtalk`, the oldest toolchain
-  the package supports. CI tests every package against the latest nightly, so a
-  change in Beamtalk that breaks one shows up the next day.
+  the package supports. CI tests every package against the latest edge build,
+  so a change in Beamtalk that breaks one shows up the next day.
 - **Dependencies:** exact versions in `beamtalk.lock` (only Conduit has any:
   `http` and what it pulls in). Update them with `beamtalk deps update`.
 
@@ -47,10 +48,10 @@ Each package's README says how to run it.
 
 [`ci.yml`](.github/workflows/ci.yml) builds and tests every package with
 `--warnings-as-errors` on each push and pull request, and once a day, against
-the nightly toolchain. The Beamtalk acceptance gate
+the latest edge toolchain. The Beamtalk acceptance gate
 ([beamtalk-uat](https://github.com/jamesc/beamtalk-uat)) also runs these
-packages as a downstream canary (J9), so a regression in a nightly release turns
-the gate red and files a bug.
+packages as a downstream canary (J9), against whatever toolchain the gate tests,
+so a regression turns the gate red and files a bug.
 
 ## Adding an example
 
