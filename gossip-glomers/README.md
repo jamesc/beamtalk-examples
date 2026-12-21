@@ -225,21 +225,23 @@ argument picks one:
 
 ## Language gaps found
 
-Three problems shaped the node's I/O and API. Each was reported upstream with
-a reproduction, and the node works around it:
+Two problems shaped the node's I/O and API. Each was reported upstream with a
+reproduction, and the node works around it:
 
-- While one process waits in `Console readLine`, `Console printLine:` from
-  every other process waits too. A node must answer while its next line has
-  yet to come, so the node writes standard output through a file handle on
-  `/dev/stdout`, not `Console`.
-- While a process waits reading `/dev/stdin` as a file (`File open:do:` and
-  `lines`), loading a class that is not loaded yet waits too, and so does
-  raising an error. So the reader uses `Console readLine`, which does not
-  have this problem.
-- A user-defined `on:do:` is compiled as `Block>>on:do:` (the exception
-  handler) whatever its receiver, so `node on: "echo" do: [...]` ran the
-  "handler" block with an error. The method is `handle:with:` instead.
+- **BT-6643.** While a process waits reading `/dev/stdin` as a file
+  (`File open:do:` and `lines`), loading a class that is not loaded yet waits
+  too, and so does raising an error. So a forked process reads with
+  `Console readLine`, which does not have this problem.
+- **BT-6640.** A user-defined `on:do:` is compiled as `Block>>on:do:` (the
+  exception handler) whatever its receiver, so `node on: "echo" do: [...]` ran
+  the "handler" block with an error. The method is `handle:with:` instead.
 
-Also reported: reading a field a class does not have (`self.msgId`, meant as
-the send `self msgId`) compiles, even with `--warnings-as-errors`, and fails
-only at run time.
+Also reported:
+
+- **BT-6644.** Reading a field a class does not have (`self.msgId`, meant as
+  the send `self msgId`) compiles, even with `--warnings-as-errors`, and fails
+  only at run time.
+- **BT-6642**, since found not to reproduce. I had thought `Console
+  printLine:` waited behind a `Console readLine` in another process. It was
+  most likely BT-6643 seen from another angle. The node still writes through
+  a file handle on `/dev/stdout`, which works either way.

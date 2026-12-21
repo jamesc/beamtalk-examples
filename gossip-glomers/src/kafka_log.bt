@@ -31,8 +31,11 @@ Object subclass: KafkaLog
   /// The names of the backends.
   class backendNames -> List(String) => #("owned", "lin-kv")
 
-  /// The backend called `name`, for `node`.
+  /// The backend called `name`, for `node`. A name that is not one of
+  /// `backendNames` raises, so a typo cannot run the wrong challenge.
   class backend: name :: String for: node :: MaelstromNode -> LogBackend =>
+    (self backendNames includes: name)
+      ifFalse: [self error: "no backend {name}; one of {self backendNames}"]
     name =:= "lin-kv"
       ifTrue: [LinKvLog store: (KvStore lin: node)]
       ifFalse: [OwnedLog node: node local: LocalLog spawn]

@@ -43,15 +43,21 @@ Value subclass: LinKvLog
     [(self.store write: entry value: msg) isOk] whileFalse: [nil]
     offset
 
-  /// The next offset of `key`, taken for this caller alone. A read that
-  /// fails raises (the handler answers the client with an error); a
-  /// compare-and-set that loses tries again.
+  /// The next offset of `key`, taken for this caller alone. A
+  /// compare-and-set that loses to another node's tries again. Any other
+  /// failure raises, and the handler answers the client with an error. A
+  /// timeout is one: the compare-and-set may have taken the offset, and
+  /// taking another would leave a gap where every poll of the key stops.
   takeOffsetOf: key :: String -> Integer =>
     counter := LinKvLog nextKey: key
     current := JsonShape integer: ((self.store read: counter ifAbsent: 0) unwrap)
-    (self.store cas: counter from: current to: current + 1 create: true) isOk
-      ifTrue: [current]
-      ifFalse: [self takeOffsetOf: key]
+    (self.store cas: counter from: current to: current + 1 create: true) match: [
+      Result error: e ->
+        e isPreconditionFailed
+          ifTrue: [self takeOffsetOf: key]
+          ifFalse: [self error: "taking an offset of {key} failed: {e text}"];
+      _ -> current
+    ]
 
   poll: offsets :: Dictionary(String, Integer) -> PolledMessages =>
     offsets keys
