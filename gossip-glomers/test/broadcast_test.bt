@@ -6,10 +6,10 @@
 
 TestCase subclass: BroadcastTest
 
-  /// A broadcast node `n1`, the hub of `n1` and `n2`, past `init`. Its
-  /// timer would gossip only after an hour, so a test runs rounds itself.
+  /// A broadcast node `n1`, the hub of `n1` and `n2`, past `init`, with no
+  /// gossip timer: a test runs rounds itself.
   node: out =>
-    node := Broadcast setUp: (MaelstromNode writingTo: out) interval: 3600000
+    node := Broadcast setUp: (MaelstromNode writingTo: out) interval: 0
     node receive: (Cluster init: "n1" of: #("n1", "n2"))
     out await: 1
     node

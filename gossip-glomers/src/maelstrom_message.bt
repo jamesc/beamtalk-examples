@@ -57,6 +57,10 @@ Value subclass: MaelstromMessage
   /// The id of the request this replies to, or nil if it is not a reply.
   inReplyTo -> Integer | Nil => self.body at: "in_reply_to" ifAbsent: [nil]
 
+  /// Whether this is a request: it has a `msg_id` and is not a reply.
+  /// (A reply may have a `msg_id` too.)
+  isRequest -> Boolean => self msgId notNil and: [self inReplyTo isNil]
+
   /// Whether this is an error reply.
   isError -> Boolean => self type =:= "error"
 

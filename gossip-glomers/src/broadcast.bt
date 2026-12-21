@@ -37,7 +37,7 @@ Object subclass: Broadcast
     MaelstromNode serve: (self setUp: MaelstromNode spawn interval: interval)
 
   /// `node`, with the handlers of this challenge, gossiping every
-  /// `interval` milliseconds once it knows its cluster.
+  /// `interval` milliseconds (never, for 0) once it knows its cluster.
   class setUp: node :: MaelstromNode interval: interval :: Integer -> MaelstromNode =>
     state := BroadcastState spawn
     node
@@ -71,10 +71,13 @@ Object subclass: Broadcast
     state add: (msg integersAt: "messages") from: msg src
     node reply: msg with: #{"type" => "gossip_ok"}
 
-  /// Gossip to this node's neighbours every `interval` milliseconds.
+  /// Gossip to this node's neighbours every `interval` milliseconds; with
+  /// an interval of 0, not at all (tests run the rounds themselves). The
+  /// timer lasts as long as the node's process: until its input ends.
   class startGossip: state :: BroadcastState
       from: node :: MaelstromNode
       every: interval :: Integer -> Nil =>
+    interval > 0 ifFalse: [^nil]
     neighbours := self neighboursOf: node id in: node nodeIds
     Timer every: interval do: [Broadcast gossip: state from: node to: neighbours]
     nil
