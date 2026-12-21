@@ -4,6 +4,7 @@
 """Time the Beamtalk ports against the Game's Erlang programs, and print the README table.
 
     bench/bench.py [--runs N] [--scale smoke|default|game] [program ...]
+    bench/bench.py --vs OTHER_BEAMTALK [--layouts N] [--runs N] [program ...]
 
 Every number is wall-clock for one OS process with its stdout discarded, minus
 the wall-clock of a do-nothing program started the same way (VM start-up and
@@ -12,11 +13,16 @@ core, and on one (`ERL_FLAGS="+S 1"`, one scheduler), so the table shows both
 how much each side gains from parallelism and a like-for-like one-core ratio. Beamtalk is built and run with `--optimize`
 (release-speed code), as the Erlang programs are, so the comparison is
 like for like. Nothing here runs in CI.
+
+With `--vs`, the script compares two builds of the compiler and runtime (A/B)
+and times each under several code layouts instead of one; see `sweep` below and
+the README for why a single layout is not trustworthy.
 """
 import argparse
 import os
 import platform
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -45,25 +51,34 @@ PROGRAMS = {
 
 ONE_CORE = {**os.environ, "ERL_FLAGS": "+S 1"}
 
+# Pad sizes for the layout sweep: an unrelated module of N trivial functions,
+# loaded before anything else, shifts where the JIT places every module loaded
+# after it ("none" is the layout the single-run mode measures).
+PADS = ["none", 1, 3, 7, 13, 23, 37, 53, 79, 113, 199, 257, 509]
+# Two builds count as the same when both best and median are within this.
+SAME = 0.03
+# Below this (start-up subtracted) a time is mostly noise.
+MIN_TIME = 0.3
 
-def run(cmd, stdin=None, env=None):
+
+def run(cmd, stdin=None, env=None, cwd=PKG):
     t = time.perf_counter()
     with open(os.devnull, "wb") as null:
-        r = subprocess.run(cmd, stdin=stdin, stdout=null, stderr=subprocess.PIPE, cwd=PKG, env=env)
+        r = subprocess.run(cmd, stdin=stdin, stdout=null, stderr=subprocess.PIPE, cwd=cwd, env=env)
     elapsed = time.perf_counter() - t
     if r.returncode != 0:
         sys.exit(f"failed: {' '.join(map(str, cmd))}\n{r.stderr.decode()[-2000:]}")
     return elapsed
 
 
-def best(cmd, runs, stdin_path=None, env=None):
+def best(cmd, runs, stdin_path=None, env=None, cwd=PKG):
     times = []
     for _ in range(runs):
         if stdin_path:
             with open(stdin_path, "rb") as f:
-                times.append(run(cmd, stdin=f, env=env))
+                times.append(run(cmd, stdin=f, env=env, cwd=cwd))
         else:
-            times.append(run(cmd, env=env))
+            times.append(run(cmd, env=env, cwd=cwd))
     return min(times)
 
 
@@ -71,12 +86,112 @@ def ratio(a, b):
     return f"{a / b:.1f}x" if b >= 0.05 else "n/a"
 
 
+def make_pads(n, outdir):
+    """Compile the pad modules for the first `n` layouts; answer [(label, ERL_AFLAGS)]."""
+    layouts = []
+    for pad in PADS[:n]:
+        if pad == "none":
+            layouts.append(("none", None))
+            continue
+        body = "\n".join(f"f{i}(X) -> X * {i} + erlang:phash2({{X,{i}}})." for i in range(pad))
+        exports = ",".join(f"f{i}/1" for i in range(pad))
+        src = outdir / f"pad{pad}.erl"
+        src.write_text(f"-module(pad{pad}).\n-export([start/0,{exports}]).\nstart() -> ok.\n{body}\n")
+        subprocess.run(["erlc", "-o", str(outdir), str(src)], check=True)
+        layouts.append((str(pad), f"-pa {outdir} -s pad{pad} start"))
+    return layouts
+
+
+def layout_env(one_core, aflags):
+    env = {k: v for k, v in os.environ.items() if k not in ("ERL_AFLAGS", "ERL_FLAGS")}
+    if one_core:
+        env["ERL_FLAGS"] = "+S 1"
+    if aflags:
+        env["ERL_AFLAGS"] = aflags
+    return env
+
+
+def delta(a, b):
+    return f"{(b - a) / a * 100:+.0f}%" if a > 0 else "n/a"
+
+
+def sweep(args):
+    """A/B: time each program under N layouts per build; report best, median and spread.
+
+    A build is the `beamtalk` on PATH (A) or `--vs` (B). Each gets its own copy of
+    the package so neither rebuilds the other's `_build`. Start-up is subtracted
+    per layout (a do-nothing program under the same layout).
+    """
+    builds = [("A", args.beamtalk), ("B", args.vs)]
+    sweep_dir = WORK / "sweep"
+    shutil.rmtree(sweep_dir, ignore_errors=True)
+    sweep_dir.mkdir(parents=True)
+    ebin = sweep_dir / "erlang"
+    ebin.mkdir()
+    subprocess.run(["erlc", "-o", str(ebin), *map(str, (PKG / "reference/erlang").glob("*.erl"))],
+                   check=True, stderr=subprocess.DEVNULL)
+    layouts = make_pads(args.layouts, sweep_dir)
+    pkgs = {}
+    for tag, binary in builds:
+        pkgs[tag] = sweep_dir / f"pkg-{tag}"
+        shutil.copytree(PKG, pkgs[tag], ignore=shutil.ignore_patterns("_build"))
+        subprocess.run([binary, "build", "--optimize"], cwd=pkgs[tag], check=True, stdout=subprocess.DEVNULL)
+
+    def timed(tag, extra, stdin_path, one_core, aflags):
+        cmd = [dict(builds)[tag], "run", "--optimize", *extra]
+        return best(cmd, args.runs, stdin_path, layout_env(one_core, aflags), cwd=pkgs[tag])
+
+    print(f"A = {args.beamtalk}, B = {args.vs}; profile --optimize; {len(layouts)} layouts "
+          f"({', '.join(l for l, _ in layouts)}), best of {args.runs} per layout")
+    print(f"Machine: {os.cpu_count()} cores, {platform.system()} {platform.release()}")
+    print(f"Same build = best and median within {SAME:.0%} of each other.\n")
+    print("| Program | Input | Cores | A best | A median | A worst | B best | B median | B worst "
+          "| best B vs A | median B vs A | Verdict |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|")
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in args.programs:
+            cls, emod, sizes, wants_stdin = PROGRAMS[name]
+            n = sizes[args.scale]
+            stdin_path = None
+            if wants_stdin:
+                stdin_path = Path(tmp) / f"fasta-{n}.txt"
+                with open(stdin_path, "wb") as f:
+                    subprocess.run(["erl", "-noshell", "-pa", str(ebin), "-eval",
+                                    f'fasta:main(["{n}"]), halt().'], stdout=f, check=True)
+            for one_core in (False, True):
+                stats = {}
+                for tag, _ in builds:
+                    times = []
+                    for _, aflags in layouts:
+                        base = timed(tag, ["Baseline", "main:"], None, one_core, aflags)
+                        times.append(timed(tag, [cls, "main:", str(n)], stdin_path, one_core, aflags) - base)
+                    stats[tag] = (min(times), statistics.median(times), max(times))
+                (ab, am, aw), (bb, bm, bw) = stats["A"], stats["B"]
+                if min(ab, bb) < MIN_TIME:
+                    verdict = "too short to compare (use a larger scale)"
+                elif max(abs(bb - ab) / ab, abs(bm - am) / am) <= SAME:
+                    verdict = "no significant difference"
+                else:
+                    verdict = ("B slower" if bm > am else "B faster") + " (check the spread)"
+                print(f"| {name} | {n:,} | {'1' if one_core else 'all'} | {ab:.2f}s | {am:.2f}s | {aw:.2f}s "
+                      f"| {bb:.2f}s | {bm:.2f}s | {bw:.2f}s | {delta(ab, bb) if ab >= MIN_TIME else 'n/a'} "
+                      f"| {delta(am, bm) if am >= MIN_TIME else 'n/a'} | {verdict} |",
+                      flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--scale", choices=["smoke", "default", "game"], default="default")
+    ap.add_argument("--beamtalk", default="beamtalk", help="build A for --vs (default: beamtalk on PATH)")
+    ap.add_argument("--vs", metavar="BEAMTALK", help="A/B: a second beamtalk binary to compare with build A "
+                    "across code layouts (see the README)")
+    ap.add_argument("--layouts", type=int, default=len(PADS), choices=range(1, len(PADS) + 1),
+                    metavar=f"1..{len(PADS)}", help="code layouts per build with --vs (default: all)")
     ap.add_argument("programs", nargs="*", default=list(PROGRAMS))
     args = ap.parse_args()
+    if args.vs:
+        return sweep(args)
 
     ebin = WORK / "erlang"
     ebin.mkdir(parents=True, exist_ok=True)
