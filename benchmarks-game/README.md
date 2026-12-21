@@ -74,11 +74,11 @@ one (fannkuch-redux). `bench/bench.py --scale game` runs the Game's own sizes.
 **Do not judge a change to the compiler or runtime from one run of each build.**
 The JIT places every module's code at an address that depends on what was loaded
 before it, so adding, removing or resizing any unrelated module moves the hot
-loop's machine code, and one build's time can change by up to 40% with no change
-to the code it runs (BT-6661: binary-trees looked 17% slower after BT-6629; call
-counts were identical, and over 19 layouts both builds had the same best and
-nearly the same median). A repeated run of one build only repeats its one layout,
-so it does not show this.
+loop's machine code, and one build's time can change by tens of percent with no
+change to the code it runs. BT-6661 is the case: binary-trees looked 17% slower
+after BT-6629 on one machine, with identical call counts, and across many layouts
+the two builds had the same best and nearly the same median. A repeated run of one
+build only repeats its one layout, so it does not show this.
 
 `bench/bench.py --vs OTHER` times the programs under several code layouts per
 build instead. Each layout loads an unrelated module of N trivial functions
@@ -95,10 +95,13 @@ python3 bench/bench.py --beamtalk /path/a/beamtalk --vs /path/b/beamtalk --layou
 ```
 
 Each build gets its own copy of the package under `_build/bench/sweep`, so neither
-rebuilds the other's output. **Cost:** each program is run builds x layouts x
-{all cores, one core} x runs times, plus a do-nothing program per layout to
-subtract start-up: 13 layouts, two builds and `--runs 1` is about 52 runs per
-program, so use `--scale smoke` for a check and name the programs you care about.
+rebuilds the other's output, and the two builds are timed alternately per layout so
+machine drift does not fall on one. **Cost:** each program is run builds x layouts x
+{all cores, one core} x runs times: 13 layouts, two builds and `--runs 1` is 52 runs
+per program, plus 52 do-nothing runs once for the whole sweep (start-up is measured
+per build, core count and layout, not per program). On a 4-vCPU container binary-trees
+at depth 20 took about 17 minutes, so use `--scale smoke` for a check and name the
+programs you care about.
 Times under 0.3 s are reported as too short to compare. A plain run
 (`just bench`, no `--vs`) is unchanged and fine for a quick look at one build, not
 for deciding whether a change made something slower.

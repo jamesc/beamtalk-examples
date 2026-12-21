@@ -120,9 +120,12 @@ def sweep(args):
 
     A build is the `beamtalk` on PATH (A) or `--vs` (B). Each gets its own copy of
     the package so neither rebuilds the other's `_build`. Start-up is subtracted
-    per layout (a do-nothing program under the same layout).
+    per layout (a do-nothing program under the same layout, measured once).
     """
-    builds = [("A", args.beamtalk), ("B", args.vs)]
+    # Absolute: every run uses a package copy as its cwd, which would resolve a relative path there.
+    builds = [(tag, shutil.which(b) or sys.exit(f"not found: {b}"))
+              for tag, b in (("A", args.beamtalk), ("B", args.vs))]
+    builds = [(tag, str(Path(b).resolve())) for tag, b in builds]
     sweep_dir = WORK / "sweep"
     shutil.rmtree(sweep_dir, ignore_errors=True)
     sweep_dir.mkdir(parents=True)
@@ -141,13 +144,14 @@ def sweep(args):
         cmd = [dict(builds)[tag], "run", "--optimize", *extra]
         return best(cmd, args.runs, stdin_path, layout_env(one_core, aflags), cwd=pkgs[tag])
 
-    print(f"A = {args.beamtalk}, B = {args.vs}; profile --optimize; {len(layouts)} layouts "
+    print(f"A = {builds[0][1]}, B = {builds[1][1]}; profile --optimize; {len(layouts)} layouts "
           f"({', '.join(l for l, _ in layouts)}), best of {args.runs} per layout")
     print(f"Machine: {os.cpu_count()} cores, {platform.system()} {platform.release()}")
     print(f"Same build = best and median within {SAME:.0%} of each other.\n")
     print("| Program | Input | Cores | A best | A median | A worst | B best | B median | B worst "
           "| best B vs A | median B vs A | Verdict |")
     print("|---|---|---|---|---|---|---|---|---|---|---|---|")
+    baselines = {}  # start-up depends on (build, cores, layout) only: measure once
     with tempfile.TemporaryDirectory() as tmp:
         for name in args.programs:
             cls, emod, sizes, wants_stdin = PROGRAMS[name]
@@ -159,13 +163,17 @@ def sweep(args):
                     subprocess.run(["erl", "-noshell", "-pa", str(ebin), "-eval",
                                     f'fasta:main(["{n}"]), halt().'], stdout=f, check=True)
             for one_core in (False, True):
-                stats = {}
-                for tag, _ in builds:
-                    times = []
-                    for _, aflags in layouts:
-                        base = timed(tag, ["Baseline", "main:"], None, one_core, aflags)
-                        times.append(timed(tag, [cls, "main:", str(n)], stdin_path, one_core, aflags) - base)
-                    stats[tag] = (min(times), statistics.median(times), max(times))
+                times = {"A": [], "B": []}
+                for i, (_, aflags) in enumerate(layouts):
+                    # Interleave the builds per layout (alternating who goes first), so machine
+                    # drift does not land on one build.
+                    for tag, _ in (builds if i % 2 == 0 else builds[::-1]):
+                        key = (tag, one_core, aflags)
+                        if key not in baselines:
+                            baselines[key] = timed(tag, ["Baseline", "main:"], None, one_core, aflags)
+                        times[tag].append(timed(tag, [cls, "main:", str(n)], stdin_path, one_core, aflags)
+                                          - baselines[key])
+                stats = {t: (min(v), statistics.median(v), max(v)) for t, v in times.items()}
                 (ab, am, aw), (bb, bm, bw) = stats["A"], stats["B"]
                 if min(ab, bb) < MIN_TIME:
                     verdict = "too short to compare (use a larger scale)"
