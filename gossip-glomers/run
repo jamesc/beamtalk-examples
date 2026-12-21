@@ -13,6 +13,7 @@
 set -euo pipefail
 dir=$(cd "$(dirname "$0")" && pwd)
 challenge=${1:-}
+class_args=
 shift || true
 case $challenge in
   echo)
@@ -21,11 +22,29 @@ case $challenge in
   unique-ids)
     class=UniqueIds
     args=(-w unique-ids --time-limit 30 --rate 1000 --node-count 3 --availability total --nemesis partition) ;;
+  broadcast-a)
+    class=Broadcast
+    args=(-w broadcast --node-count 1 --time-limit 20 --rate 10) ;;
+  broadcast-b)
+    class=Broadcast
+    args=(-w broadcast --node-count 5 --time-limit 20 --rate 10) ;;
+  broadcast-c)
+    class=Broadcast
+    args=(-w broadcast --node-count 5 --time-limit 20 --rate 10 --nemesis partition) ;;
+  broadcast-d)
+    class=Broadcast
+    args=(-w broadcast --node-count 25 --time-limit 20 --rate 100 --latency 100) ;;
+  broadcast-e)
+    class=Broadcast
+    class_args=400
+    args=(-w broadcast --node-count 25 --time-limit 20 --rate 100 --latency 100) ;;
   *)
     echo "usage: ./run <challenge> [maelstrom args...]" >&2
-    echo "challenges: echo unique-ids" >&2
+    echo "challenges: echo unique-ids broadcast-a broadcast-b broadcast-c broadcast-d broadcast-e" >&2
     exit 2 ;;
 esac
-beamtalk -C "$dir" build >&2
+# One escript for every node: 25 `beamtalk run`s starting at once would each
+# check the build and queue on its lock.
+(cd "$dir" && beamtalk build --escript --entry "GossipGlomers main:" >&2)
 cd "$dir"
-GG_CLASS=$class exec "${MAELSTROM:-maelstrom}" test "${args[@]}" --bin "$dir/node" "$@"
+GG_CLASS=$class GG_ARGS=$class_args exec "${MAELSTROM:-maelstrom}" test "${args[@]}" --bin "$dir/node" "$@"

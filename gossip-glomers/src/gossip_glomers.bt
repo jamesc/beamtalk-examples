@@ -1,0 +1,36 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// GossipGlomers — the entry point of the package's escript, which `./run`
+/// builds and Maelstrom starts once per node: the first argument names the
+/// challenge's class, and the rest are that class's own.
+///
+/// `beamtalk run Echo main:` works too, but when 25 nodes start at once
+/// that way each checks the build first, and they queue on its lock for
+/// longer than Maelstrom waits for an answer to `init`.
+///
+/// ```bash
+/// beamtalk build --escript --entry "GossipGlomers main:"
+/// ./gossip_glomers Broadcast 100
+/// ```
+///
+/// ## Examples
+/// ```beamtalk
+/// GossipGlomers challenges   // => #("Echo", "UniqueIds", "Broadcast")
+/// ```
+Object subclass: GossipGlomers
+
+  /// Run the challenge `args first` with the rest of `args`.
+  class main: args :: List(String) -> Nil =>
+    args isEmpty ifTrue: [^Console errorLine: "usage: gossip_glomers <Challenge> [args...]"]
+    rest := args rest
+    args first match: [
+      "Echo" -> Echo main: rest;
+      "UniqueIds" -> UniqueIds main: rest;
+      "Broadcast" -> Broadcast main: rest;
+      other -> Console errorLine: "no challenge {other}; one of {self challenges}"
+    ]
+    nil
+
+  /// The names of the challenges.
+  class challenges -> List(String) => #("Echo", "UniqueIds", "Broadcast")

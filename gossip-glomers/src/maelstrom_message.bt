@@ -97,6 +97,15 @@ Value subclass: MaelstromMessage
       ]
     ]
 
+  /// The body field `key`, a list of integers; raises if it is not one.
+  integersAt: key :: String -> List(Integer) =>
+    (self listAt: key) collect: [:each |
+      each match: [
+        n :: Integer -> n;
+        other -> self error: "{key} holds a non-integer: {other}"
+      ]
+    ]
+
   /// A reply to this message with `replyBody`, numbered `id`.
   replyWith: replyBody :: Body id: id :: Integer -> MaelstromMessage =>
     numbered := replyBody at: "msg_id" put: id

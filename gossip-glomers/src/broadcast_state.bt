@@ -1,0 +1,70 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// BroadcastState — what one broadcast node has seen, and what it knows
+/// each neighbour has seen.
+///
+/// A node gossips to a neighbour only the values it does not know the
+/// neighbour has: those the neighbour has neither acknowledged nor sent it,
+/// and that are not on their way to it already. So a slow acknowledgement
+/// never makes the node send the same values twice, and what is not
+/// acknowledged (a timeout, a partition) goes again in a later round.
+///
+/// ## Examples
+/// ```beamtalk
+/// state := BroadcastState spawn
+/// state add: #(1, 2) from: nil                // => nil
+/// state add: #(3) from: "n2"                  // => nil
+/// state messages                              // => #(1, 2, 3)
+/// state startGossipTo: "n2"                   // => #(1, 2)
+/// state startGossipTo: "n2"                   // => #()
+/// state finishGossipTo: "n2" values: #(1, 2) delivered: false   // => nil
+/// state startGossipTo: "n2"                   // => #(1, 2)
+/// state finishGossipTo: "n2" values: #(1, 2) delivered: true    // => nil
+/// state startGossipTo: "n2"                   // => #()
+/// ```
+Actor subclass: BroadcastState
+  /// Every value this node has seen.
+  state: seen :: Set(Integer) = Set new
+  /// For each neighbour, the values it is known to have.
+  state: known :: Dictionary(String, Set(Integer)) = #{}
+  /// For each neighbour, the values on their way to it.
+  state: sending :: Dictionary(String, Set(Integer)) = #{}
+
+  /// Record `values`, sent by the neighbour `peer` (nil for a client).
+  add: values :: List(Integer) from: peer :: String | Nil -> Nil =>
+    batch := Set withAll: values
+    self.seen := self.seen union: batch
+    peer ifNotNil: [:p :: String | self learn: batch of: p]
+    nil
+
+  /// Every value seen, in ascending order.
+  messages -> List(Integer) => self.seen asList sort
+
+  /// How many values have been seen.
+  size -> Integer => self.seen size
+
+  /// The values `peer` is not known to have and that are not on their way
+  /// to it, which the caller is now to send it; empty if there are none.
+  startGossipTo: peer :: String -> List(Integer) =>
+    known := self.known at: peer ifAbsent: [Set new]
+    inFlight := self.sending at: peer ifAbsent: [Set new]
+    unknown := (self.seen difference: known) difference: inFlight
+    unknown isEmpty ifTrue: [^#()]
+    self.sending := self.sending at: peer put: (inFlight union: unknown)
+    unknown asList sort
+
+  /// A gossip of `values` to `peer` is over: it reached it, or not.
+  finishGossipTo: peer :: String
+      values: values :: List(Integer)
+      delivered: delivered :: Boolean -> Nil =>
+    batch := Set withAll: values
+    inFlight := self.sending at: peer ifAbsent: [Set new]
+    self.sending := self.sending at: peer put: (inFlight difference: batch)
+    delivered ifTrue: [self learn: batch of: peer]
+    nil
+
+  /// Note that `peer` has `values`.
+  learn: values :: Set(Integer) of: peer :: String -> Nil =>
+    self.known := self.known at: peer put: ((self.known at: peer ifAbsent: [Set new]) union: values)
+    nil

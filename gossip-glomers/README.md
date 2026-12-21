@@ -14,11 +14,31 @@ the parameters from the challenge's page (see `./run`).
 
 | Challenge | Class | Maelstrom workload | Result |
 |---|---|---|---|
-| 1. Echo | `Echo` | `echo`, 1 node, 10 s | 52/52 ops ok |
-| 2. Unique ID generation | `UniqueIds` | `unique-ids`, 3 nodes, 1000 ops/s, 30 s, partitions, total availability | 26,652/26,652 ids, 0 duplicates, availability 1.0 |
+| 1. Echo | `Echo` | `echo`, 1 node, 10 s | 45/45 ops ok |
+| 2. Unique ID generation | `UniqueIds` | `unique-ids`, 3 nodes, 1000 ops/s, 30 s, partitions, total availability | 26,370/26,370 ids, 0 duplicates, availability 1.0 |
+| 3a. Single-node broadcast | `Broadcast` | `broadcast`, 1 node, 10 ops/s, 20 s | 102/102 values read |
+| 3b. Multi-node broadcast | `Broadcast` | `broadcast`, 5 nodes, 10 ops/s, 20 s | 105/105 values read everywhere |
+| 3c. Fault-tolerant broadcast | `Broadcast` | as 3b, with partitions | 104/104 values read everywhere, none lost |
+| 3d. Efficient broadcast I | `Broadcast` (100 ms gossip) | `broadcast`, 25 nodes, 100 ops/s, 100 ms latency, 20 s | see below |
+| 3e. Efficient broadcast II | `Broadcast` (400 ms gossip) | as 3d | see below |
 
-The other challenges (broadcast, grow-only counter, Kafka-style log,
-transactions) come in later changes.
+The efficiency challenges set targets for servers' messages per operation and
+for the latency of a broadcast value becoming visible on every node
+("stable latency"):
+
+| | Messages per op | Median latency | Maximum latency |
+|---|---:|---:|---:|
+| 3d target | < 30 | < 400 ms | < 600 ms |
+| 3d, `Broadcast 100` | 5.6 | 191 ms | 359 ms |
+| 3e target | < 20 | < 1 s | < 2 s |
+| 3e, `Broadcast 400` | 2.0 | 447 ms | 848 ms |
+
+In 3c the stable latencies are long (median 3.8 s, at most 14.8 s) because a
+value broadcast on one side of a partition reaches the other side only when it
+heals; the checker asks only that nothing is lost.
+
+The other challenges (grow-only counter, Kafka-style log, transactions) come in
+later changes.
 
 Machine: 4-core Linux container, OpenJDK 21, Maelstrom 0.2.4, Beamtalk
 `0.10.0-edge+d157944`.
@@ -44,12 +64,17 @@ Then, in this directory:
 ```bash
 ./run echo
 ./run unique-ids
+./run broadcast-d                    # broadcast-a … broadcast-e for 3a … 3e
 ./run unique-ids --time-limit 5      # extra arguments go to `maelstrom test`
 ```
 
-`run` builds the package, then runs `maelstrom test` with the challenge's
-workload and parameters and `./node` as the binary. `node` starts one node:
-`beamtalk run <Class> main:`, the class named by `GG_CLASS`. Maelstrom keeps
+`run` builds the package as an escript (`./gossip_glomers`), then runs
+`maelstrom test` with the challenge's workload and parameters and `./node` as
+the binary. `node` starts one node: `./gossip_glomers <Class> <args>`, with the
+class and its arguments from `GG_CLASS` and `GG_ARGS`. (`beamtalk run <Class>
+main:` would do as well for a few nodes, but 25 of them starting at once each
+check the build and queue on its lock, for longer than Maelstrom waits for
+`init`.) Maelstrom keeps
 each run's history, logs and graphs under `store/` (`maelstrom serve` shows
 them), and each node's standard error, where the node logs, in
 `store/latest/node-logs/`.
@@ -68,9 +93,10 @@ reader process ──lines──▶ MaelstromNode (Server) ──forks──▶ 
   handlers want, and raise on anything else.
 - **`MaelstromNode`** (a `Server`) is the node. It answers `init` itself and
   numbers every message it sends. A program registers a handler per message
-  type with `handle:with:`; each message runs its handler in a process of its
-  own, so a handler may block on an RPC while the node goes on routing
-  messages, including the reply that handler waits for. A message of a type
+  type with `handle:with:`, and work to start once the node knows its
+  cluster with `afterInit:`; each message runs its handler in a process of
+  its own, so a handler may block on an RPC while the node goes on routing
+  messages, including the reply that handler waits for. A request of a type
   with no handler gets Maelstrom's `not-supported` error, and a handler that
   raises answers its request with a `crash` error.
 - **RPCs are futures on `deferReply`.** `node rpc: dest body: body` parks the
@@ -104,6 +130,34 @@ node receive: (Cluster from: "c1" to: "n1" body: #{"type" => "echo", "msg_id" =>
 An id is the node's id and the node's next `msg_id`, which it hands out once:
 `"n1-7"`. Node ids are unique, so ids are unique across the cluster with no
 messages between nodes, and every node keeps answering through a partition.
+
+### Broadcast
+
+A node keeps the values it has seen in a `BroadcastState` actor and answers
+`broadcast` and `read` from it straight away; the values spread by gossip.
+
+- **Topology: a star.** Whatever `topology` Maelstrom suggests, the first node
+  is the hub and every other node's only neighbour. Every value is two hops
+  from every node, and each round costs at most one gossip per leaf in each
+  direction. (Maelstrom's suggested grid is 4–8 hops across 25 nodes.)
+- **Gossip in rounds.** A timer (`Timer every:do:`, started by `afterInit:`)
+  sends each neighbour, as one `gossip` RPC, every value it is not known to
+  have: neither acknowledged by it, nor received from it, nor already on its
+  way to it. A round costs messages only towards neighbours that lack
+  something, and a value is batched with everything else new that round, so
+  the cost per broadcast falls as the rate rises.
+- **Acknowledgements carry fault tolerance.** A gossip that is not
+  acknowledged within a second (a partition, a lost message) leaves its
+  values unknown to that neighbour, so a later round sends them again. No
+  separate retry logic: the next round is the retry.
+- **The interval is the trade-off.** At 100 ms (3d) a value is visible
+  everywhere in about two latencies plus two half-rounds; at 400 ms (3e)
+  rounds carry more values each, for fewer messages and later delivery.
+  `./run` passes the interval as the node's argument (`Broadcast 400`).
+
+Each gossip RPC runs in its own process and blocks on its reply, while the
+`BroadcastState` actor serialises the bookkeeping; the round itself is three
+lines of straight-line code.
 
 ## Language gaps found
 
