@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Build and test every package (each top-level directory with a beamtalk.toml)
-# against the latest nightly Beamtalk, the way an outside user installs it.
+# against the latest edge Beamtalk (built from main), installed the way an outside
+# user installs it. The examples follow main and use its newest features, so they
+# need edge, not the last good nightly. beamtalk-uat's J9 canary runs them against
+# whatever toolchain the acceptance gate tests.
 
 name: CI
 
@@ -12,8 +15,8 @@ on:
   pull_request:
     branches: [main]
   schedule:
-    # Daily, after the nightly toolchain is published, so a Beamtalk change
-    # that breaks an example shows up even when nothing here changed.
+    # Daily, so a Beamtalk change that breaks an example shows up even when
+    # nothing here changed.
     - cron: '37 7 * * *'
   workflow_dispatch:
 
@@ -60,10 +63,10 @@ jobs:
         with:
           otp-version: "29"
 
-      - name: Install Beamtalk (nightly)
+      - name: Install Beamtalk (edge)
         working-directory: .
         run: |
-          curl -fsSL https://beamtalk.dev/install.sh | sudo sh -s -- --nightly --prefix /usr/local
+          curl -fsSL https://beamtalk.dev/install.sh | sudo sh -s -- --edge --prefix /usr/local
           beamtalk --version
 
       - name: Format check
