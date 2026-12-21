@@ -220,7 +220,10 @@ argument picks one:
   failure it reads again, so two nodes never get the same offset. Then it
   writes the message to `entry-<key>-<offset>`. A poll reads entries from its
   offset until one is missing. An offset that is taken but not yet written
-  ends the poll, so a poll never skips one. A commit compare-and-sets
+  ends the poll, so a poll never skips one. The flip side: an offset taken
+  and never written, after a compare-and-set that timed out or a handler
+  that died, stalls that key's polls for good. The `kafka` workload causes
+  neither; a tombstone write would fix it. A commit compare-and-sets
   `committed-<key>` upwards only.
 - **`OwnedLog`** (5c) gives every key one owner, picked by hashing the key over
   the node ids. The owner keeps that key in its `LocalLog`, and any other node

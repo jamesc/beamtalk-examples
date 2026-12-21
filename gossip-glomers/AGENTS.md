@@ -51,10 +51,10 @@ gossip-glomers/
   handlers, start its actors) and `class main:`, listed in
   `GossipGlomers main:` and in `./run`. Its tests drive a node made
   with `MaelstromNode writingTo: aLineBuffer`.
-- The node's I/O works around runtime bugs (see the README, "Language gaps
-  found"): read with `Console readLine` in a forked process, write through
-  the node's `/dev/stdout` file handle. Don't switch either to the obvious
-  form without checking the bug is fixed.
+- The node reads with `Console readLine` in a forked process, working around
+  BT-6643 (see the README, "Language gaps found"). Don't switch it to a
+  `File` read of `/dev/stdin` without checking that bug is fixed. Output
+  goes through the node's `/dev/stdout` file handle.
 - No Erlang FFI.
 
 ## Testing
