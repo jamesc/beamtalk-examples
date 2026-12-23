@@ -9,8 +9,8 @@ and the results.
 ```text
 gossip-glomers/
 ├── beamtalk.toml
-├── run                     # ./run <challenge>: build, then maelstrom test with the challenge's parameters
-├── node                    # the --bin Maelstrom runs: ./gossip_glomers $GG_CLASS $GG_ARGS
+├── run                     # ./run <challenge>: build and unpack, then maelstrom test with the challenge's parameters
+├── node                    # the --bin Maelstrom runs: the unpacked escript, with $GG_CLASS $GG_ARGS
 ├── src/
 │   ├── types.bt            # Body (a message body), Handler
 │   ├── maelstrom_message.bt  # MaelstromMessage — one message, read from and written as a line
