@@ -114,9 +114,10 @@ Start-up is what limits the 25-node runs (3d, 3e): Maelstrom gives each node
 would do for a few nodes, but 25 of them each check the build and queue on its
 lock. The escript itself decompresses every module a node loads. Time until the
 slowest of 25 nodes answered `init`, median of 10 starts on a GitHub
-`ubuntu-latest` runner (4 vCPUs), Beamtalk `0.10.0-edge+940c939`: 10.4 s for
-the escript, 6.0 s for `node` (0.72 s and 0.52 s for one node alone). Most of
-what is left is the Beamtalk runtime and standard library loading. Maelstrom keeps
+`ubuntu-latest` runner (4 vCPUs), Beamtalk `0.10.0-edge+2e2a0e9`, default VM
+settings: 7.9 s for the escript, 5.7 s for `node` (0.43 s and 0.34 s for one
+node alone). Most of what is left is the Beamtalk runtime and standard library
+loading. Maelstrom keeps
 each run's history, logs and graphs under `store/` (`maelstrom serve` shows
 them), and each node's standard error, where the node logs, in
 `store/latest/node-logs/`.
