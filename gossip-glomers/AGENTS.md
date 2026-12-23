@@ -11,6 +11,7 @@ gossip-glomers/
 ├── beamtalk.toml
 ├── run                     # ./run <challenge>: build and unpack, then maelstrom test with the challenge's parameters
 ├── node                    # the --bin Maelstrom runs: the unpacked escript, with $GG_CLASS $GG_ARGS
+├── notes/                  # reproductions of bugs found outside this package
 ├── src/
 │   ├── types.bt            # Body (a message body), Handler
 │   ├── maelstrom_message.bt  # MaelstromMessage — one message, read from and written as a line

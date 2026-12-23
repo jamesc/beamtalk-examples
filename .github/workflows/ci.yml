@@ -139,11 +139,25 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      # Maelstrom draws its reports with these.
+      # Maelstrom draws its reports with these. Their packages are cached, one
+      # set per runner image: downloading them has stalled for six minutes.
+      - name: Name the runner image
+        id: image
+        run: echo "name=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the report tools' packages
+        uses: actions/cache@v4
+        with:
+          path: ~/apt-debs
+          key: apt-reports-${{ steps.image.outputs.name }}
+
       - name: Install Graphviz and gnuplot
         run: |
+          mkdir -p "$HOME/apt-debs"
+          sudo cp "$HOME"/apt-debs/*.deb /var/cache/apt/archives/ 2>/dev/null || true
           sudo apt-get update
-          sudo apt-get install -y graphviz gnuplot-nox
+          sudo apt-get install -y -o APT::Keep-Downloaded-Packages=true graphviz gnuplot-nox
+          cp /var/cache/apt/archives/*.deb "$HOME/apt-debs/" 2>/dev/null || true
 
       - name: Install Maelstrom
         working-directory: ${{ runner.temp }}
