@@ -122,6 +122,12 @@ each run's history, logs and graphs under `store/` (`maelstrom serve` shows
 them), and each node's standard error, where the node logs, in
 `store/latest/node-logs/`.
 
+**Never give a node `+SDio 1`.** With one dirty I/O scheduler the VM can stop
+reading standard input while another process writes standard output, and the
+node answers nothing more: under Maelstrom, `kafka-b` fails with unseen
+messages. [`notes/sdio1_stall.escript`](notes/sdio1_stall.escript) shows it in
+plain Erlang, without Beamtalk, on OTP 28.
+
 ## The node library
 
 ```text
