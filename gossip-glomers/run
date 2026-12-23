@@ -68,5 +68,14 @@ esac
 # One escript for every node: 25 `beamtalk run`s starting at once would each
 # check the build and queue on its lock.
 (cd "$dir" && beamtalk build --escript --entry "GossipGlomers main:" >&2)
+# Unpack it once, here: a node that runs from the escript decompresses every
+# module it loads, and with 25 starting at once that takes longer than
+# Maelstrom waits for an answer to `init`.
+rm -rf "$dir/_build/node"
+erl -noshell -eval '
+  [Escript, Dir] = init:get_plain_arguments(),
+  {ok, Sections} = escript:extract(Escript, []),
+  {ok, _} = zip:unzip(proplists:get_value(archive, Sections), [{cwd, Dir}]),
+  halt().' -extra "$dir/gossip_glomers" "$dir/_build/node"
 cd "$dir"
 GG_CLASS=$class GG_ARGS=$class_args exec "${MAELSTROM:-maelstrom}" test "${args[@]}" --bin "$dir/node" "$@"

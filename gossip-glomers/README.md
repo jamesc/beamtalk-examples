@@ -103,13 +103,20 @@ Then, in this directory:
 ./run unique-ids --time-limit 5      # extra arguments go to `maelstrom test`
 ```
 
-`run` builds the package as an escript (`./gossip_glomers`), then runs
-`maelstrom test` with the challenge's workload and parameters and `./node` as
-the binary. `node` starts one node: `./gossip_glomers <Class> <args>`, with the
-class and its arguments from `GG_CLASS` and `GG_ARGS`. (`beamtalk run <Class>
-main:` would do as well for a few nodes, but 25 of them starting at once each
-check the build and queue on its lock, for longer than Maelstrom waits for
-`init`.) Maelstrom keeps
+`run` builds the package as an escript (`./gossip_glomers`), unpacks it into
+`_build/node`, then runs `maelstrom test` with the challenge's workload and
+parameters and `./node` as the binary. `node` starts one node: the unpacked
+escript, on one scheduler, with the class and its arguments from `GG_CLASS` and
+`GG_ARGS`.
+
+Start-up is what limits the 25-node runs (3d, 3e): Maelstrom gives each node
+10 s to answer `init`, and they all start at once. `beamtalk run <Class> main:`
+would do for a few nodes, but 25 of them each check the build and queue on its
+lock. The escript itself decompresses every module a node loads. Time until the
+slowest of 25 nodes answered `init`, median of 10 starts on a 4-core Linux
+container, Beamtalk `0.10.0-edge+9dc9c6b`: 10 s for the escript, 6.8 s
+unpacked, 6.0 s unpacked on one scheduler. Most of what is left is the Beamtalk
+runtime and standard library loading. Maelstrom keeps
 each run's history, logs and graphs under `store/` (`maelstrom serve` shows
 them), and each node's standard error, where the node logs, in
 `store/latest/node-logs/`.
