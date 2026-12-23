@@ -115,6 +115,19 @@ def delta(a, b):
     return f"{(b - a) / a * 100:+.0f}%" if a > 0 else "n/a"
 
 
+def judge(ab, am, bb, bm):
+    """The sweep's verdict on B against A, from each build's best and median."""
+    if min(ab, bb) < MIN_TIME:
+        return "too short to compare (use a larger scale)"
+    best_diff, median_diff = (bb - ab) / ab, (bm - am) / am
+    if max(abs(best_diff), abs(median_diff)) <= SAME:
+        return "no significant difference"
+    if min(best_diff, median_diff) < 0 < max(best_diff, median_diff):
+        sides = ["faster" if d < 0 else "slower" for d in (best_diff, median_diff)]
+        return f"mixed: best {sides[0]}, median {sides[1]} (check the spread)"
+    return ("B slower" if best_diff + median_diff > 0 else "B faster") + " (check the spread)"
+
+
 def sweep(args):
     """A/B: time each program under N layouts per build; report best, median and spread.
 
@@ -125,7 +138,7 @@ def sweep(args):
     # Absolute: every run uses a package copy as its cwd, which would resolve a relative path there.
     builds = [(tag, shutil.which(b) or sys.exit(f"not found: {b}"))
               for tag, b in (("A", args.beamtalk), ("B", args.vs))]
-    builds = [(tag, str(Path(b).resolve())) for tag, b in builds]
+    builds = [(tag, os.path.abspath(b)) for tag, b in builds]  # not resolve(): keep symlinks as given
     sweep_dir = WORK / "sweep"
     shutil.rmtree(sweep_dir, ignore_errors=True)
     sweep_dir.mkdir(parents=True)
@@ -175,15 +188,9 @@ def sweep(args):
                                           - baselines[key])
                 stats = {t: (min(v), statistics.median(v), max(v)) for t, v in times.items()}
                 (ab, am, aw), (bb, bm, bw) = stats["A"], stats["B"]
-                if min(ab, bb) < MIN_TIME:
-                    verdict = "too short to compare (use a larger scale)"
-                elif max(abs(bb - ab) / ab, abs(bm - am) / am) <= SAME:
-                    verdict = "no significant difference"
-                else:
-                    verdict = ("B slower" if bm > am else "B faster") + " (check the spread)"
                 print(f"| {name} | {n:,} | {'1' if one_core else 'all'} | {ab:.2f}s | {am:.2f}s | {aw:.2f}s "
                       f"| {bb:.2f}s | {bm:.2f}s | {bw:.2f}s | {delta(ab, bb) if ab >= MIN_TIME else 'n/a'} "
-                      f"| {delta(am, bm) if am >= MIN_TIME else 'n/a'} | {verdict} |",
+                      f"| {delta(am, bm) if am >= MIN_TIME else 'n/a'} | {judge(ab, am, bb, bm)} |",
                       flush=True)
 
 
@@ -198,6 +205,9 @@ def main():
                     metavar=f"1..{len(PADS)}", help="code layouts per build with --vs (default: all)")
     ap.add_argument("programs", nargs="*", default=list(PROGRAMS))
     args = ap.parse_args()
+    unknown = [p for p in args.programs if p not in PROGRAMS]
+    if unknown:
+        ap.error(f"unknown program: {', '.join(unknown)} (valid: {', '.join(PROGRAMS)})")
     if args.vs:
         return sweep(args)
 

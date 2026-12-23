@@ -86,7 +86,8 @@ before anything else (`ERL_AFLAGS="-pa DIR -s padN start"`, N from 0 to 509; 13
 layouts by default, `--layouts N` for fewer). It prints, per program and for all
 cores and one core, each build's best, median and worst time across layouts, the
 difference of the bests and of the medians, and a verdict: the builds are the
-same when both differ by at most 3%. The spread (worst over best) is how large a
+same when both differ by at most 3%, and the result is "mixed" when the best and
+the median point in opposite directions. The spread (worst over best) is how large a
 single-layout difference can be by layout alone.
 
 ```bash
