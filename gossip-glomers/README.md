@@ -72,7 +72,14 @@ Machine: 4-core Linux container, OpenJDK 21, Maelstrom 0.2.4, Beamtalk
 
 `beamtalk test` runs the unit tests of the node library and of each node,
 with no JVM and no Maelstrom: the tests feed a node lines as Maelstrom would
-and read what it writes. That is all CI runs.
+and read what it writes.
+
+CI also runs every challenge under Maelstrom, as a regression test for this
+package and for Beamtalk itself: the `maelstrom` job in
+[`ci.yml`](../.github/workflows/ci.yml), on pull requests that touch this
+package, on pushes to `main` and daily. It uses `./run` with shorter time
+limits and more frequent partitions (the workflow says why). A failed run's
+results and node logs are the job's `maelstrom-failures` artifact.
 
 To run a challenge under Maelstrom you need a JDK 11 or newer, and Graphviz
 and gnuplot for Maelstrom's reports:
@@ -283,8 +290,9 @@ Also reported:
   only at run time.
 - **BT-6642**, since found not to reproduce. I had thought `Console
   printLine:` waited behind a `Console readLine` in another process. It was
-  most likely BT-6643 seen from another angle. The node still writes through
-  a file handle on `/dev/stdout`, which works either way.
+  most likely BT-6643 seen from another angle. The node writes with `Console
+  printLine:`. It used to write through a file handle on `/dev/stdout`, which
+  Beamtalk now refuses: file handles are for regular files only.
 
 Smaller rough edges, each worked around in the code:
 

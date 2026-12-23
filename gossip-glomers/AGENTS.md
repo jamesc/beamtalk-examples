@@ -46,7 +46,10 @@ gossip-glomers/
 ## Rules for this package
 
 - `beamtalk test` must pass with no JVM and no Maelstrom; Maelstrom runs
-  only through `./run`, never from a test or from CI.
+  only through `./run`, never from a test.
+- CI runs every challenge through `./run` (the `maelstrom` job in
+  [`ci.yml`](../.github/workflows/ci.yml), with shorter time limits). A new
+  challenge gets a line there too.
 - A challenge is an `Object` subclass with `class setUp: node` (register its
   handlers, start its actors) and `class main:`, listed in
   `GossipGlomers main:` and in `./run`. Its tests drive a node made
@@ -54,7 +57,7 @@ gossip-glomers/
 - The node reads with `Console readLine` in a forked process, working around
   BT-6643 (see the README, "Language gaps found"). Don't switch it to a
   `File` read of `/dev/stdin` without checking that bug is fixed. Output
-  goes through the node's `/dev/stdout` file handle.
+  goes out with `Console printLine:`, from the node's process only.
 - No Erlang FFI.
 
 ## Testing

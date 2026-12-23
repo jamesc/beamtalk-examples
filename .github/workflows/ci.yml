@@ -6,6 +6,9 @@
 # user installs it. The examples follow main and use its newest features, so they
 # need edge, not the last good nightly. beamtalk-uat's J9 canary runs them against
 # whatever toolchain the acceptance gate tests.
+#
+# The maelstrom job runs the gossip-glomers challenges under Maelstrom: on pull
+# requests that touch them, on every push to main, and in the daily run.
 
 name: CI
 
@@ -81,14 +84,154 @@ jobs:
       - name: Test
         run: beamtalk test --warnings-as-errors
 
+  maelstrom-needed:
+    name: Maelstrom needed?
+    runs-on: ubuntu-latest
+    outputs:
+      needed: ${{ steps.diff.outputs.needed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          needed=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            # Its own step, so that a failing diff fails the job instead of
+            # reading as "nothing changed".
+            changed=$(git diff --name-only "$BASE...HEAD")
+            grep -qE '^(gossip-glomers/|\.github/workflows/ci\.yml$)' <<<"$changed" || needed=false
+          fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+
+  maelstrom:
+    name: gossip-glomers under Maelstrom
+    needs: maelstrom-needed
+    if: needs.maelstrom-needed.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MAELSTROM_VERSION: 0.2.4
+      # Of the release's maelstrom.tar.bz2. Change it only with the version.
+      MAELSTROM_SHA256: 301ec71d6b12af0d765edb413f5cf5aa1046b5609bd4e31376a0b549548e5799
+    defaults:
+      run:
+        working-directory: gossip-glomers
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Erlang/OTP
+        uses: erlef/setup-beam@v1
+        with:
+          otp-version: "29"
+
+      - name: Install Beamtalk (edge)
+        working-directory: .
+        run: |
+          curl -fsSL https://beamtalk.dev/install.sh | sudo sh -s -- --edge --prefix /usr/local
+          beamtalk --version
+
+      - name: Install a JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # Maelstrom draws its reports with these.
+      - name: Install Graphviz and gnuplot
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y graphviz gnuplot-nox
+
+      - name: Install Maelstrom
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL -o maelstrom.tar.bz2 \
+            "https://github.com/jepsen-io/maelstrom/releases/download/v$MAELSTROM_VERSION/maelstrom.tar.bz2"
+          echo "$MAELSTROM_SHA256  maelstrom.tar.bz2" | sha256sum -c -
+          tar xjf maelstrom.tar.bz2
+          echo "MAELSTROM=$PWD/maelstrom/maelstrom" >> "$GITHUB_ENV"
+
+      # ./run gives each challenge the parameters from its page. The options here
+      # are added after those, and Maelstrom takes the last value of an option.
+      #
+      # Only the time limits are shortened. Node counts, rates, concurrency,
+      # latency, consistency models and availability stay as the page has them,
+      # since they decide what the checkers can catch.
+      #
+      # - 5 s for echo: one node, and every op is the same round trip.
+      # - 10 s everywhere else: hundreds of ops at the lowest rate (10/s), ten
+      #   thousand at the highest (1000/s), and several rounds of the slowest
+      #   gossip (400 ms, 3e).
+      # - --nemesis-interval 2 where the network partitions. The default, 10 s,
+      #   gives one partition in a 20 s run and might give none in 10 s. Every
+      #   2 s on average gives a few, each longer than the nodes' 1 s RPC
+      #   timeout often enough to force retries.
+      #
+      # Every challenge runs, even after one has failed. Maelstrom exits
+      # non-zero if the history is invalid, if it cannot tell, or if a node
+      # crashed.
+      - name: Run every challenge
+        run: |
+          short=(--time-limit 10)
+          partitioned=(--time-limit 10 --nemesis-interval 2)
+          failures=$RUNNER_TEMP/maelstrom-failures
+          failed=()
+          check() {
+            local challenge=$1 log=$RUNNER_TEMP/$1.log start=$SECONDS
+            rm -rf store
+            if ./run "$@" >"$log" 2>&1; then
+              echo "pass $challenge ($((SECONDS - start)) s)"
+            else
+              echo "FAIL $challenge ($((SECONDS - start)) s)"
+              tail -n 60 "$log"
+              failed+=("$challenge")
+              mkdir -p "$failures/$challenge"
+              cp "$log" "$failures/$challenge/maelstrom.log"
+              # Results, history and node logs. Missing if the build failed.
+              if [ -d store/latest ]; then cp -r store/latest/. "$failures/$challenge/"; fi
+            fi
+          }
+          check echo --time-limit 5
+          check unique-ids "${partitioned[@]}"
+          check broadcast-a "${short[@]}"
+          check broadcast-b "${short[@]}"
+          check broadcast-c "${partitioned[@]}"
+          check broadcast-d "${short[@]}"
+          check broadcast-e "${short[@]}"
+          check counter "${partitioned[@]}"
+          check kafka-a "${short[@]}"
+          check kafka-b "${short[@]}"
+          check kafka-c "${short[@]}"
+          check txn-a "${short[@]}"
+          check txn-b "${partitioned[@]}"
+          check txn-c "${partitioned[@]}"
+          if [ ${#failed[@]} -ne 0 ]; then
+            echo "failed: ${failed[*]}" >&2
+            exit 1
+          fi
+
+      - name: Upload failed runs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maelstrom-failures
+          path: ${{ runner.temp }}/maelstrom-failures
+          if-no-files-found: ignore
+
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [packages, package]
+    needs: [packages, package, maelstrom-needed, maelstrom]
     runs-on: ubuntu-latest
     steps:
       - run: |
-          if [ "${{ needs.packages.result }}" != success ] || [ "${{ needs.package.result }}" != success ]; then
-            echo "packages: ${{ needs.packages.result }}, package: ${{ needs.package.result }}" >&2
-            exit 1
-          fi
+          echo "packages: ${{ needs.packages.result }}, package: ${{ needs.package.result }}"
+          echo "maelstrom: ${{ needs.maelstrom.result }} (needed: ${{ needs.maelstrom-needed.outputs.needed }})"
+          [ "${{ needs.packages.result }}" = success ]
+          [ "${{ needs.package.result }}" = success ]
+          [ "${{ needs.maelstrom-needed.result }}" = success ]
+          # Skipped is fine only when nothing it covers changed.
+          [ "${{ needs.maelstrom.result }}" = success ] || [ "${{ needs.maelstrom-needed.outputs.needed }}" = false ]
