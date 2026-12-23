@@ -54,8 +54,6 @@ Server subclass: MaelstromNode
   state: endWaiters :: List(ReplyTo) = #()
   /// Where lines go: a `LineBuffer` in tests, or else standard output.
   state: output :: LineBuffer | Nil = nil
-  /// Standard output, when lines go there.
-  state: stdout :: FileHandle | Nil = nil
 
   /// A node writing to `buffer` instead of standard output, for tests.
   class writingTo: buffer :: LineBuffer -> MaelstromNode =>
@@ -68,7 +66,7 @@ Server subclass: MaelstromNode
   /// `main:`) waits on the node until the input ends. While a process waits
   /// reading `/dev/stdin` as a file, loading a class waits too, and so does
   /// raising an error (BT-6643), so the reader uses `Console readLine`. The
-  /// node writes standard output through a file handle on `/dev/stdout`.
+  /// node writes standard output with `Console printLine:`.
   class serve: node :: MaelstromNode -> Nil =>
     [MaelstromNode read: node] fork
     (node withTimeout: #infinity) awaitEndOfInput
@@ -96,11 +94,6 @@ Server subclass: MaelstromNode
             ifNotNil: [:_ :: Integer | node reply: msg with: (RpcError crash: e message) asBody]
         ]
     ] fork
-    nil
-
-  /// Open standard output, unless lines go to a buffer.
-  initialize -> Nil =>
-    self.output ifNil: [self.stdout := (File open: "/dev/stdout" mode: #append) unwrap]
     nil
 
   // === Setting up ===
@@ -252,5 +245,4 @@ Server subclass: MaelstromNode
   emit: msg :: MaelstromMessage -> Nil =>
     line := msg asLine
     self.output ifNotNil: [:buffer :: LineBuffer | ^buffer write: line]
-    self.stdout ifNotNil: [:out :: FileHandle | out writeLine: line]
-    nil
+    Console printLine: line
