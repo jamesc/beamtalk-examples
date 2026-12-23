@@ -213,12 +213,20 @@ jobs:
             exit 1
           fi
 
+      # One archive: artifacts refuse file names with quotes, and Maelstrom
+      # names a Kafka run's plots after their keys, such as `[0 "0"].png`.
+      - name: Pack failed runs
+        if: failure()
+        working-directory: ${{ runner.temp }}
+        run: |
+          if [ -d maelstrom-failures ]; then tar -czf maelstrom-failures.tar.gz maelstrom-failures; fi
+
       - name: Upload failed runs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: maelstrom-failures
-          path: ${{ runner.temp }}/maelstrom-failures
+          path: ${{ runner.temp }}/maelstrom-failures.tar.gz
           if-no-files-found: ignore
 
   ci-ok:

@@ -106,7 +106,7 @@ Then, in this directory:
 `run` builds the package as an escript (`./gossip_glomers`), unpacks it into
 `_build/node`, then runs `maelstrom test` with the challenge's workload and
 parameters and `./node` as the binary. `node` starts one node: the unpacked
-escript, on one scheduler, with the class and its arguments from `GG_CLASS` and
+escript, with the class and its arguments from `GG_CLASS` and
 `GG_ARGS`.
 
 Start-up is what limits the 25-node runs (3d, 3e): Maelstrom gives each node

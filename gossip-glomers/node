@@ -13,8 +13,8 @@ build=$here/_build/node
 # which `escript` does not read when it runs a .beam file.
 export ERL_LIBS=$build
 flags=$(sed -n '2{s/^%%!//;s/ -escript main .*//;p;q;}' "$here/gossip_glomers")
-# One scheduler, which does not spin while idle: a test runs up to 25 nodes
-# on one machine, and each mostly waits for a message.
-export ERL_FLAGS="$flags +S 1 +SDcpu 1 +SDio 1 +sbwt none +sbwtdcpu none +sbwtdio none"
+# Nothing else: with one scheduler, a node started a little sooner but 5b's
+# throughput fell so far that its clients could not read the log to its end.
+export ERL_FLAGS="$flags"
 # shellcheck disable=SC2086
 exec escript "$build/gossip_glomers_escript.beam" "${GG_CLASS:?set GG_CLASS, or use ./run}" ${GG_ARGS:-}
