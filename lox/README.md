@@ -231,7 +231,7 @@ a single run. They are not part of `beamtalk test`.
 
 The seconds say little about another day: the same program took up to half as
 long again in another round. How much faster the virtual machine is changed
-less, by a fifth or so around the figures here.
+less, by up to a third over all the runs we made.
 
 `string_equality` has more than 256 constants in one function. The virtual
 machine could use a constant twice, but one of the book's tests,
@@ -239,8 +239,9 @@ machine could use a constant twice, but one of the book's tests,
 
 The benchmarks were written for an interpreter in C, and show it here: a call
 of `fib` takes the tree-walker about 3.5 µs and the virtual machine 1.5. The
-virtual machine gains the most where a program computes and calls functions.
-Where it works with objects the two share much of the code. Of
+virtual machine gains the most where a program computes and calls, and the
+least in `invocation`, `instantiation` and `properties`, which mostly look up
+methods, make instances and read fields: the two share the code for that. Of
 the tree-walker's time a good part is not Lox's but goes to the `match:` that
 finds the kind of a node, see below.
 
