@@ -1,0 +1,40 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+// CompilerTest — the bytecode of a few programs. The letters are explained in
+// the comment of `Compiler`.
+typed TestCase subclass: CompilerTest
+
+  compile: source :: String -> Chunk =>
+    {program, _} := Resolver resolve: (Parser parse: (Scanner scan: source))
+    {chunk, problems} := Compiler compile: program
+    self assert: problems equals: #()
+    chunk
+
+  // The operands go on the stack first, and an instruction that can fail has
+  // its line.
+  testArithmetic -> Nil =>
+    chunk := self compile: "print 1 +\n2;"
+    self assert: chunk listing equals: #("k 0 1", "k 1 2", "+ 0 1", "P 0 0", "n 0 0", "r 0 0")
+    self assert: chunk constants equals: {1.0, 2.0}
+
+  // A local variable is a place on the stack, which goes when the block ends.
+  testLocalVariable -> Nil =>
+    self
+      assert: (self compile: "\{ var a = true; print a; }") listing
+      equals: #("t 0 0", "l 0 0", "P 0 0", "D 0 1", "n 0 0", "r 0 0")
+
+  // Both jumps of a loop are relative.
+  testWhile -> Nil =>
+    self
+      assert: (self compile: "while (true) print nil;") listing
+      equals: #("t 0 0", "? 0 3", "n 0 0", "P 0 0", "^ 0 5", "n 0 0", "r 0 0")
+
+  // `n` is assigned and captured, so the parameter goes into a cell (B). The
+  // inner function takes the cell (F 0 1) and uses it with U and W.
+  testCounter -> Nil =>
+    source := "fun f(n) \{ fun g() \{ n = n + 1; } return g; }"
+    f :: Chunk := (self compile: source) constants at: 1
+    self assert: f listing equals: #("B 0 0", "l 0 0", "F 0 1", "l 0 0", "r 0 0", "n 0 0", "r 0 0")
+    g :: Chunk := f constants at: 1
+    self assert: g listing equals: #("U 0 0", "k 0 1", "+ 0 1", "W 0 0", ". 0 0", "n 0 0", "r 0 0")

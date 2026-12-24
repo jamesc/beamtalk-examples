@@ -108,7 +108,7 @@ sealed typed Value subclass: Interpreter
 
   // The commonest nodes come first. A `match:` over classes tests one arm
   // after the other, at 80 to 100 ns for each that does not fit; when that is
-  // faster, the order can be the one of the book (BT-6532).
+  // faster, the order can be the one of the book (BT-7097).
   evaluate: expression :: Expr in: environment :: Environment -> LoxValue =>
     expression match: [
       e :: LocalExpr -> self local: e index in: environment;

@@ -3,13 +3,14 @@
 Lox is the language of Robert Nystrom's
 [Crafting Interpreters](https://craftinginterpreters.com): small, dynamically
 typed, with closures and classes. The book builds it twice, first as an
-interpreter that walks the syntax tree and then as a virtual machine for
-bytecode. This is the first of the two in Beamtalk, chapters 4 to 13. The
-second will join it.
+interpreter that walks the syntax tree and then as a compiler to bytecode and a
+virtual machine. Here are both in Beamtalk, and both pass the book's own test
+suite.
 
-It is about 1300 lines of Beamtalk code in 57 files, half of them a node of
-the syntax tree each, with no Erlang code of its own. It passes the book's
-own test suite.
+They are about 1900 lines of code in 66 files, half of them a node of the
+syntax tree each, with no Erlang code of their own. The scanner, the parser,
+the resolver and the values are the same for both: the walker adds 270 lines
+to them, and the compiler with its virtual machine 550.
 
 ```beamtalk
 (Lox run: "print 1 + 2;") output          // => #("3")
@@ -25,19 +26,20 @@ lox run: "var next = counter(); next();"
 
 The whole language of the book, and these of its tests, unmodified:
 
-| Tests | Chapters | Files | Passing |
-|---|---|---:|---:|
-| `scanning/`: the tokens of a file | 4 | 6 | 6 |
-| `expressions/`: an expression as a tree, and its value | 5 to 7 | 2 | 2 |
-| everything else but the next row | 8 to 13 | 241 | 241 |
-| `limit/`: more variables or constants than bytecode has room for | 14 to 30 | 5 | not run |
+| Tests | Files | Tree-walker | Virtual machine |
+|---|---:|---:|---:|
+| `scanning/`: the tokens of a file | 6 | 6 | the same scanner |
+| `expressions/`: an expression as a tree, and its value | 2 | 2 | the same parser |
+| everything else but the next row | 241 | 241 | 241 |
+| `limit/`: more variables, constants or code than bytecode has room for | 5 | not run | 5 |
 
 The book's own runner skips `limit/` for its tree-walker as well, and two
 programs besides that pass here: `number/nan_equality.lox`, and
-`limit/stack_overflow.lox`, since calls can nest 10,000 deep and no deeper.
+`limit/stack_overflow.lox`, since calls can nest 10,000 deep and no deeper, in
+both interpreters.
 
 [`test/book_test.bt`](test/book_test.bt) runs them in `beamtalk test`, one
-test method for each directory. It reads what a program should do from the
+test method for each directory and a subclass for each interpreter. It reads what a program should do from the
 program's comments, by the rules of the book's runner: every line of output,
 every mistake with its line, and the exit code. The files are the book's,
 copied into [`upstream/`](upstream/) under their MIT license; see
@@ -47,10 +49,14 @@ copied into [`upstream/`](upstream/) under their MIT license; see
 
 ```bash
 cd lox
-./run program.lox        # run a file
-./run                    # the prompt: each line is a program, and variables last
-beamtalk test            # the book's tests and our own
+./run program.lox            # run a file on the virtual machine
+./run --walker program.lox   # or with the tree-walker
+./run                        # the prompt: each line is a program, and variables last
+beamtalk test                # the book's tests and our own
 ```
+
+In Beamtalk, `Lox run: source on: #walker` and `LoxSession with: #walker`
+choose the tree-walker.
 
 `run` answers the exit codes of the book: 65 for a program that has mistakes,
 70 for one that fails while it runs.
@@ -58,8 +64,12 @@ beamtalk test            # the book's tests and our own
 ## How it is built
 
 ```text
-String ─▶ Scanner ─▶ List(Token) ─▶ Parser ─▶ List(Stmt) ─▶ Resolver ─▶ List(Stmt) ─▶ Interpreter
+String ─▶ Scanner ─▶ List(Token) ─▶ Parser ─▶ List(Stmt) ─▶ Resolver ─▶ List(Stmt) ─┬─▶ Interpreter
+                                                                                   └─▶ Compiler ─▶ Chunk ─▶ VirtualMachine
 ```
+
+`Interpreter` and `VirtualMachine` have a protocol in common,
+[`LoxEngine`](src/lox_engine.bt), so a session does not care which it has.
 
 ### Types: three recursive unions
 
@@ -119,12 +129,64 @@ cell sees the change. The others, parameters most of all, are plain values in
 the list. `super` and `this` are variables around a method's parameters, and
 need nothing else.
 
-### Return without exceptions
+### The tree-walker returns without exceptions
 
 The book's tree-walker throws an exception for `return`. Here a statement
 answers how it ended, `#done` or a `Returned` with the value, and a block
 stops at the first that is not `#done`. The recursion that runs the
 statements of a block is a tail call, so a loop runs in constant space.
+
+### The compiler is a pipeline
+
+A [`Compiler`](src/machine/compiler.bt) is a `Value`. Compiling a node answers
+a new compiler, with the node's instructions at the end of its code, so the
+code for a node reads in the order in which it runs:
+
+```text
+e :: BinaryExpr -> self expression: e left |> expression: e right |> operator: e operator;
+```
+
+The book emits a jump first and patches it when it knows how far it goes.
+Nothing can be patched here. Instead the part that is jumped over is compiled
+on its own, and the jump then written with its size.
+
+### An instruction is four bytes
+
+They are a letter for what to do, a small operand and a large one:
+`<<op, a, b:16>>`. The letters are in the comment of `Compiler`, and
+`chunk listing` shows them. `fun add(a, b) { return a + b; }` is
+
+```text
+l 0 1     get the local variable one below the top of the stack
+l 0 1     the same: the stack has grown, so this is b
++ 0 1     add them; a mistake is on line 1
+r 0 0     return
+n 0 0     what every function ends with: return nil
+r 0 0
+```
+
+[`VirtualMachine>>run:stack:in:`](src/machine/virtual_machine.bt) matches one
+such instruction at the start of a `Binary` and sends itself the same message
+with the rest. The program counter is that rest. `op match:` with characters
+is a jump table, 25 ns a turn whatever the letter; a pattern for each
+instruction, `<<$+, …>>`, would be up to ten times slower (BT-7110).
+
+### The stack is a list
+
+The book's stack is an array that is written in place. Here it is an immutable
+list with the top first: pushing and popping are cheap, and a local variable is
+found by its distance from the top, which the compiler knows. That is why a
+variable far down costs more than one near the top. A call starts with a stack
+of its own that has only the callee and the arguments, so returning is
+forgetting it.
+
+The book's upvalues point into the stack and move to the heap when their
+variable goes. The resolver already knows which variables are assigned and
+captured, so only those are put in a `LoxCell`, when they are made, and a
+closure copies the values and cells it needs.
+
+There is no garbage collector, chapter 26 of the book: the BEAM has one, but
+for the cells, see below.
 
 ### Numbers
 
@@ -144,50 +206,33 @@ Nothing removes a cell when the last closure that has it is gone: that is
 work for a garbage collector, and Lox programs run here until they end. A
 program that makes instances for hours would grow without bound.
 
-## Benchmarks
-
-The book's benchmarks ([`upstream/test/benchmark/`](upstream/test/benchmark/)),
-in seconds as the programs measure them themselves, or until stopped. One run
-of each, three at a time, on a virtual machine with 4 cores (Erlang/OTP 28).
-They are not part of `beamtalk test`.
-
-| Benchmark | Time |
-|---|---:|
-| `fib`: `fib(35)`, 30 million calls | 133 |
-| `binary_trees` | 228 |
-| `instantiation` | 85 |
-| `properties` | 66 |
-| `zoo` | 47 |
-| `invocation` | 28 |
-| `method_call` | 27 |
-| `zoo_batch`: batches of 60,000 calls in 10 s | 38 batches |
-| `string_equality` | 212 |
-| `equality`, `trees` | over 300 |
-
-They were written for an interpreter in C, and show it here: a call takes about
-4 µs. The most expensive single thing is not Lox's but the `match:` that finds
-the kind of a node, see below.
+@@BENCH@@
 
 ## Issues found
 
-Writing this found these in Beamtalk, all reported in BT-6532:
+Writing this found these in Beamtalk, reported while version 0.10.0 was made:
 
-- **Compile time explodes with a recursive type in a message to an actor.**
+- **Compile time explodes with a recursive type in a message to an actor**
+  (BT-7101).
   Passing the syntax tree to `Resolver`, one send, takes 20 of the 21 seconds
-  this package needs to build. With 6 classes in the union it is 9 s, with 8
+  the tree-walker needed to build. With 6 classes in the union it is 9 s, with 8
   more than 50 s.
-- **A `match:` over sealed classes is slow**: 80 to 100 ns for each arm that
+- **A `match:` over sealed classes is slow** (BT-7097): 80 to 100 ns for each arm that
   does not match, where a tag comparison takes a few. The interpreter's two
   central methods are such matches. Counting the arms `fib` goes through, that
   is some 40% of its time.
-- **An early return can cost a throw.** `(self test: x) ifTrue: [^self other: x]`
+- **An early return can cost a throw** (BT-7107). `(self test: x) ifTrue: [^self other: x]`
   is compiled to an exception, which is slower the deeper the stack is, and
   makes the send no tail call. It made the scanner and the parser quadratic
   until they did without it.
+- **Binary patterns are tried one after the other** (BT-7110), 11 ns each. The
+  scanner is written that way, and the virtual machine avoids it.
+- **A class that does not conform to a protocol is not reported** (BT-7111)
+  where the package's own protocol is asked for, as `LoxEngine` is.
 - **One-line methods of the standard library on Erlang functions cost 60 ns
-  extra**, `ProcessDictionary at:` for one, which is every assigned variable.
-- **`0.0 negated` answers `0.0`**, not `-0.0`.
+  extra** (BT-4986), `ProcessDictionary at:` for one, which is every assigned variable.
+- **`0.0 negated` answers `0.0`**, not `-0.0` (BT-7102).
 - **`"123" asFloat` raises "invalid argument"** without a word about the
-  decimal point it wants.
+  decimal point it wants (BT-7102).
 - **A union as a block parameter's type needs parentheses**, and without them
-  the compiler reports some 20 errors, none of which says so.
+  the compiler reports some 20 errors, none of which says so (BT-7098).

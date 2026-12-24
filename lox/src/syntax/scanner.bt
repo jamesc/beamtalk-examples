@@ -71,7 +71,7 @@ sealed typed Value subclass: Scanner
   /// Read what is not punctuation: `source` starts with the byte `c`.
   wordOrNumber: source :: Binary startingWith: c :: Integer -> Scanner =>
     // Not `ifTrue: [^self number: source]`: that is a throw, so each word would
-    // leave a frame on the stack, and take longer for it (BT-6532).
+    // leave a frame on the stack, and take longer for it (BT-7107).
     (self isDigit: c)
       ifTrue: [self number: source]
       ifFalse: [(self isLetter: c) ifTrue: [self word: source] ifFalse: [self unexpected: source]]

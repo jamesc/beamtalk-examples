@@ -42,7 +42,7 @@ sealed typed Object subclass: FloatLimits
 
   class negate: number :: LoxNumber -> LoxNumber =>
     number match: [
-      // `a negated` answers 0.0 for 0.0, not -0.0; use it once it does (BT-6532).
+      // `a negated` answers 0.0 for 0.0, not -0.0; use it once it does (BT-7102).
       a :: Float -> a * -1.0;
       #infinity -> #negativeInfinity;
       #negativeInfinity -> #infinity;
