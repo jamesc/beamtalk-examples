@@ -59,7 +59,8 @@ In Beamtalk, `Lox run: source on: #walker` and `LoxSession with: #walker`
 choose the tree-walker.
 
 `run` answers the exit codes of the book: 65 for a program that has mistakes,
-70 for one that fails while it runs.
+70 for one that fails while it runs. It answers 64 for a command line it does
+not understand, and 74 for a file it cannot read.
 
 ## How it is built
 

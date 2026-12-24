@@ -34,11 +34,12 @@ typed Object subclass: Lox
   /// `nil` if it is not understood.
   class parse: args :: List(String) -> Tuple(EngineName, String | Nil) | Nil =>
     args match: [
-      #("--walker" | rest) -> self file: rest on: #walker;
-      _ -> self file: args on: #machine
+      #("--walker" | rest) -> self parseFile: rest on: #walker;
+      _ -> self parseFile: args on: #machine
     ]
 
-  class file: args :: List(String)
+  /// The same for what comes after `--walker`: no file or one, no more options.
+  class internal parseFile: args :: List(String)
       on: engine :: EngineName -> Tuple(EngineName, String | Nil) | Nil =>
     args match: [
       #() -> {engine, nil};
