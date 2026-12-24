@@ -60,9 +60,15 @@ case $challenge in
   txn-c)
     class=Transactions
     args=(-w txn-rw-register --node-count 2 --concurrency 2n --time-limit 20 --rate 1000 --consistency-models read-committed --availability total --nemesis partition) ;;
+  # txn-c without the partition, for bench.py. Which partition Maelstrom picks
+  # is random and it takes no seed: between two nodes it moved messages per op
+  # between servers from 1.5 to 7.4.
+  txn-c-steady)
+    class=Transactions
+    args=(-w txn-rw-register --node-count 2 --concurrency 2n --time-limit 20 --rate 1000 --consistency-models read-committed --availability total) ;;
   *)
     echo "usage: ./run <challenge> [maelstrom args...]" >&2
-    echo "challenges: echo unique-ids broadcast-a broadcast-b broadcast-c broadcast-d broadcast-e counter kafka-a kafka-b kafka-c txn-a txn-b txn-c" >&2
+    echo "challenges: echo unique-ids broadcast-a broadcast-b broadcast-c broadcast-d broadcast-e counter kafka-a kafka-b kafka-c txn-a txn-b txn-c txn-c-steady" >&2
     exit 2 ;;
 esac
 # One escript for every node: 25 `beamtalk run`s starting at once would each

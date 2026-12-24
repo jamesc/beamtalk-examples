@@ -10,3 +10,5 @@
 *.swo
 /store/
 /gossip_glomers
+/bench-out/
+__pycache__/

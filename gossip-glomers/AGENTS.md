@@ -11,6 +11,8 @@ gossip-glomers/
 ├── beamtalk.toml
 ├── run                     # ./run <challenge>: build and unpack, then maelstrom test with the challenge's parameters
 ├── node                    # the --bin Maelstrom runs: the unpacked escript, with $GG_CLASS $GG_ARGS
+├── bench.py                # ./bench.py run|compare|confirm: the benchmark (README.md, "Benchmark")
+├── bench_test.py           # its tests (python3 -m unittest bench_test)
 ├── notes/                  # reproductions of bugs found outside this package
 ├── src/
 │   ├── types.bt            # Body (a message body), Handler
@@ -51,6 +53,9 @@ gossip-glomers/
 - CI runs every challenge through `./run` (the `maelstrom` job in
   [`ci.yml`](../.github/workflows/ci.yml), with shorter time limits). A new
   challenge gets a line there too.
+- [`bench.yml`](../.github/workflows/bench.yml) runs the benchmark once a
+  night, never on pull requests or `main`. A new row or threshold goes in
+  `bench.py`, with its variance in the README.
 - A challenge is an `Object` subclass with `class setUp: node` (register its
   handlers, start its actors) and `class main:`, listed in
   `GossipGlomers main:` and in `./run`. Its tests drive a node made
