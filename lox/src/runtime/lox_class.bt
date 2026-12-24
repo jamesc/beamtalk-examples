@@ -1,0 +1,18 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// LoxClass — a class of a Lox program.
+///
+/// `methods` has the inherited methods too: a class starts with a copy of
+/// its superclass's and puts its own over them, so finding a method takes
+/// one lookup. That is safe because a Lox class cannot change once it is
+/// made.
+sealed typed Value subclass: LoxClass
+  field: name :: String
+  field: methods :: Dictionary(String, LoxFunction)
+  /// Tells apart two classes made by running one declaration twice.
+  field: identity :: Reference
+
+  /// The method `name`, inherited or its own.
+  methodAt: name :: String -> LoxFunction | Nil =>
+    self.methods at: name ifAbsent: [nil]

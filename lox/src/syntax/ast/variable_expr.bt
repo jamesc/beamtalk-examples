@@ -1,0 +1,7 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// VariableExpr — a variable, by name. The resolver replaces it with a
+/// `LocalExpr` or a `GlobalExpr`.
+sealed typed Value subclass: VariableExpr
+  field: name :: Token

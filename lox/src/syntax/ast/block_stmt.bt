@@ -1,0 +1,6 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// BlockStmt — `{ statements }`.
+sealed typed Value subclass: BlockStmt
+  field: statements :: List(Stmt)

@@ -1,0 +1,8 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// SetGlobalExpr — `name = value` for a global variable.
+sealed typed Value subclass: SetGlobalExpr
+  field: name :: Token
+  field: cell :: LoxCell(LoxValue)
+  field: value :: Expr

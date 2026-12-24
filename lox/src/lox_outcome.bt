@@ -1,0 +1,21 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// LoxOutcome — what came of running a Lox program.
+///
+/// ## Examples
+/// ```beamtalk
+/// (Lox run: "print 6 * 7;") output   // => #("42")
+/// ```
+sealed typed Value subclass: LoxOutcome
+  /// The lines it printed, first to last.
+  field: output :: List(String) = #()
+  /// The lines that describe its mistakes.
+  field: errors :: List(String) = #()
+  /// What the command line answers: 0 for success, 65 if the program could
+  /// not be compiled and 70 if it failed while it ran.
+  field: exitCode :: Integer = 0
+
+  /// The program has mistakes, so it was not run.
+  class rejected: problems :: List(LoxError) -> LoxOutcome =>
+    LoxOutcome new withErrors: (problems collect: [:problem | problem report]) |> withExitCode: 65

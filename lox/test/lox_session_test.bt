@@ -1,0 +1,92 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+// LoxSessionTest — what the book's tests do not look at: programs that share
+// a session, and numbers at the edges, which the BEAM's floats lack.
+typed TestCase subclass: LoxSessionTest
+
+  testVariablesLastFromOneProgramToTheNext -> Nil =>
+    lox := LoxSession spawn
+    lox run: "var a = 1; fun next() \{ a = a + 1; return a; }"
+    lox run: "next();"
+    self assert: (lox run: "print next();") output equals: #("3")
+    self stop: #(lox)
+
+  testAMistakeLeavesTheSessionUsable -> Nil =>
+    lox := LoxSession spawn
+    lox run: "var a = 1;"
+    self
+      assert: (lox run: "print a; print b;")
+      equals: (LoxOutcome new withOutput: #("1")
+        |> withErrors: #("Undefined variable 'b'.", "[line 1]")
+        |> withExitCode: 70
+      )
+    self
+      assert: (lox run: "print a +;") exitCode
+      equals: 65
+    self
+      assert: (lox run: "print a;") output
+      equals: #("1")
+    self stop: #(lox)
+
+  testSessionsShareNothing -> Nil =>
+    first := LoxSession spawn
+    second := LoxSession spawn
+    first run: "var a = 1;"
+    self assert: (second run: "print a;") errors first equals: "Undefined variable 'a'."
+    self stop: #(first, second)
+
+  // A mistake does not hide the next one.
+  testEveryMistakeIsReported -> Nil =>
+    source := "print 1 +;\nvar = 2;\n\{ var a = a; }"
+    self
+      assert: (Lox run: source) errors
+      equals: #(
+        "[line 1] Error at ';': Expect expression.", "[line 2] Error at '=': Expect variable name.",
+        "[line 3] Error at 'a': Can't read local variable in its own initializer."
+      )
+
+  // Arithmetic is IEEE 754's: too large is infinite, and 0/0 not a number.
+  testInfinityAndNotANumber -> Nil =>
+    self assert: (self printed: "1/0") equals: "Infinity"
+    self assert: (self printed: "-1/0") equals: "-Infinity"
+    self assert: (self printed: "0/0") equals: "NaN"
+    self assert: (self printed: "1/0 - 1/0") equals: "NaN"
+    self assert: (self printed: "1 / (1/0)") equals: "0"
+    self assert: (self printed: "1/0 > 5 and -1/0 < 5") equals: "true"
+    self assert: (self printed: "0/0 < 1 or 0/0 >= 1") equals: "false"
+    self assert: (self printed: "0/0 == 0/0") equals: "false"
+    self assert: (self printed: "1/0 == 2/0") equals: "true"
+
+  testLargeNumbers -> Nil =>
+    self assert: (self printed: "100000") equals: "100000"
+    self assert: (self printed: "-123456789012345") equals: "-123456789012345"
+    self assert: (self printed: "1234567.5") equals: "1234567.5"
+    self assert: (self printed: "1000000000000000000000") equals: "1.0e21"
+
+  testNumberTooLargeForAFloat -> Nil =>
+    self assert: (self printed: ("9" repeat: 400)) equals: "Infinity"
+    self assert: (self printed: ("9" repeat: 400) ++ ".5") equals: "Infinity"
+
+  testNegativeZero -> Nil =>
+    self assert: (self printed: "-0") equals: "-0"
+    self assert: (self printed: "1 / -0") equals: "-Infinity"
+    self assert: (self printed: "0 == -0") equals: "true"
+
+  // A closure sees the variable, not the value it had, also if it is a
+  // parameter; and each call has its own.
+  testAssignedParameters -> Nil =>
+    source := "fun counter(n) \{\n        fun count() \{ n = n + 1; return n; }\n        return count;\n      }\n      var a = counter(10);\n      var b = counter(20);\n      a();\n      print a();\n      print b();"
+    self assert: (Lox run: source) output equals: #("12", "21")
+
+  // A long loop does not grow the stack, and neither does the list of
+  // variables in it.
+  testLongLoop -> Nil =>
+    source := "var n = 0; for (var i = 0; i < 100000; i = i + 1) \{ var j = i; n = n + j - i + 1; } print n;"
+    self assert: (Lox run: source) output equals: #("100000")
+
+  printed: expression :: String -> String =>
+    (Lox run: "print {expression};") output first
+
+  stop: sessions :: List(LoxSession) -> Nil =>
+    sessions do: [:session | session stop]

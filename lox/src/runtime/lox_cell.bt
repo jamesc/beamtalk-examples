@@ -1,0 +1,49 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// LoxCell — a place in memory that holds a value and can be given another.
+///
+/// Beamtalk values are immutable, and Lox has variables and fields that
+/// change. What changes is kept in the process dictionary of the process
+/// that runs the program, and a `LoxCell` is the key: every copy of the
+/// cell finds the same value. A session runs in one process, so a cell is
+/// never used in another.
+///
+/// Nothing removes a cell's value when the last copy of the cell is gone;
+/// it lasts as long as the process.
+///
+/// ## Examples
+/// ```beamtalk
+/// cell := LoxCell holding: 1.0
+/// copy := cell
+/// [cell put: 2.0. copy get] value   // => 2.0
+/// ```
+sealed typed Value subclass: LoxCell(T)
+  field: key :: Object
+
+  /// A new cell that holds `value`.
+  class holding: value :: T -> LoxCell(T) =>
+    cell := LoxCell key: Reference new
+    cell put: value
+    cell
+
+  /// The cell of the global variable `name`: the same one every time. It
+  /// holds nothing until the variable is defined.
+  class global: name :: String -> LoxCell(LoxValue) =>
+    LoxCell key: {#global, name}
+
+  /// The value the cell holds.
+  get -> T => ProcessDictionary at: self.key
+
+  /// The value the cell holds, or the value of `block` if it holds nothing.
+  getOr: block :: Block(T) -> T =>
+    ProcessDictionary at: self.key ifAbsent: block
+
+  /// The value the cell holds, for the last time: nothing uses the cell after
+  /// this.
+  take -> T => ProcessDictionary erase: self.key
+
+  /// Hold `value` from now on.
+  put: value :: T -> T =>
+    ProcessDictionary at: self.key put: value
+    value

@@ -1,0 +1,10 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// FunctionStmt — a function declaration, or a method in a `ClassStmt`. The
+/// resolver replaces it with a `FunctionExpr`, and a statement that defines its
+/// name.
+sealed typed Value subclass: FunctionStmt
+  field: name :: Token
+  field: parameters :: List(Token)
+  field: body :: List(Stmt)

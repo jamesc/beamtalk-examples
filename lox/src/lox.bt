@@ -1,0 +1,46 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// Lox — runs Lox programs: from Beamtalk, and from the command line.
+///
+/// ## Examples
+/// ```beamtalk
+/// (Lox run: "print 1 + 2;") output     // => #("3")
+/// (Lox run: "print -nil;") errors      // => #("Operand must be a number.", "[line 1]")
+/// (Lox run: "print 1 +;") exitCode     // => 65
+/// ```
+typed Object subclass: Lox
+
+  /// Run `source` in a session of its own, and answer what came of it.
+  class run: source :: String -> LoxOutcome =>
+    session := LoxSession spawn
+    [(session withTimeout: #infinity) run: source] ensure: [session stop]
+
+  /// What the `run` script calls: run the file `args` names, or the prompt.
+  class main: args :: List(String) -> Nil =>
+    args match: [
+      #() -> self prompt: LoxSession onConsole;
+      #(path) -> self runFile: path;
+      _ -> self exit: 64 reporting: #("Usage: run [file]")
+    ]
+
+  class runFile: path :: String -> Nil =>
+    (File readAll: path)
+      ifOk: [:source |
+        outcome := (LoxSession onConsole withTimeout: #infinity) run: source
+        self exit: outcome exitCode reporting: outcome errors
+      ]
+      ifError: [:e | self exit: 74 reporting: #(e message)]
+
+  /// Run each line of standard input as a program of its own. The variables
+  /// last, and a mistake ends only its line.
+  class prompt: session :: LoxSession -> Nil =>
+    line := Console readLine: "> "
+    line isNil ifTrue: [^nil]
+    outcome := (session withTimeout: #infinity) run: line
+    outcome errors do: [:error | Console errorLine: error]
+    self prompt: session
+
+  class exit: code :: Integer reporting: errors :: List(String) -> Nil =>
+    errors do: [:error | Console errorLine: error]
+    Program exit: code

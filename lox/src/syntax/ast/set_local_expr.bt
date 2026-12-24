@@ -1,0 +1,9 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// SetLocalExpr — `name = value` for a local variable.
+sealed typed Value subclass: SetLocalExpr
+  field: name :: Token
+  /// How many variables were bound after it: 0 is the innermost.
+  field: index :: Integer
+  field: value :: Expr

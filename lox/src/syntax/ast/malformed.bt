@@ -1,0 +1,7 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// Malformed — source text the parser could not read, in place of the
+/// expression or statement it should have been. The resolver reports it.
+sealed typed Value subclass: Malformed
+  field: problem :: LoxError

@@ -1,0 +1,18 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// Any Lox value. `nil`, booleans, numbers and strings are Beamtalk's own.
+type LoxValue =
+  | Nil | Boolean | LoxNumber | String | LoxFunction | LoxNative | LoxBoundMethod | LoxClass
+  | LoxInstance
+
+/// A Lox number is a 64-bit float. The BEAM's floats have no infinities and
+/// no "not a number", so symbols stand for those.
+type LoxNumber = Float | NonFinite
+
+type NonFinite = #infinity | #negativeInfinity | #nan
+
+/// The variables an expression can see, innermost first. The list is
+/// immutable, so a function keeps the variables around it by keeping the
+/// list. A variable that something assigns is there as a `LoxCell`.
+type Environment = List(LoxValue | LoxCell(LoxValue))

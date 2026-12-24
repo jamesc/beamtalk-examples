@@ -1,0 +1,146 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// Operators — what Lox's operators do with values, and the runtime errors
+/// for values they do not take.
+///
+/// ## Examples
+/// ```beamtalk
+/// Operators add: 1.0 to: 2.0 line: 1        // => 3.0
+/// Operators add: "a" to: "b" line: 1        // => "ab"
+/// Operators divide: 1.0 by: 0.0 line: 1     // => #infinity
+/// Operators is: #nan equalTo: #nan          // => false
+/// ```
+sealed typed Object subclass: Operators
+
+  // === Truth and equality ===
+
+  /// `false` and `nil` are false; everything else is true.
+  class isTrue: value :: LoxValue -> Boolean =>
+    value match: [
+      b :: Boolean -> b;
+      nil -> false;
+      _ -> true
+    ]
+
+  /// Values are equal if they have the same type and the same contents or
+  /// identity, except that "not a number" is not equal to itself.
+  class is: left :: LoxValue equalTo: right :: LoxValue -> Boolean =>
+    left == right and: [left =/= #nan]
+
+  // === Arithmetic ===
+  //
+  // The first arm of each is for two floats that make a third, which is
+  // nearly every use. An `ArithmeticError` means that the result has no
+  // float: `FloatLimits` works that out, and what infinity and "not a
+  // number" make.
+  class add: left :: LoxValue to: right :: LoxValue line: line :: Integer -> LoxValue =>
+    {left, right} match: [
+      {a :: Float, b :: Float} -> [a + b] on: Error do: [:_e | FloatLimits signed: a];
+      {a :: String, b :: String} -> a ++ b;
+      {a :: Float, b :: Symbol} -> FloatLimits add: a to: b;
+      {a :: Symbol, b :: Float} -> FloatLimits add: a to: b;
+      {a :: Symbol, b :: Symbol} -> FloatLimits add: a to: b;
+      _ -> LoxRuntimeError line: line message: "Operands must be two numbers or two strings."
+    ]
+
+  class subtract: right :: LoxValue from: left :: LoxValue line: line :: Integer -> LoxNumber =>
+    {left, right} match: [
+      {a :: Float, b :: Float} -> [a - b] on: Error do: [:_e | FloatLimits signed: a];
+      _ ->
+        self
+          numbers: left
+          and: right
+          line: line
+          do: [:a :b | FloatLimits add: a to: (FloatLimits negate: b)]
+    ]
+
+  class multiply: left :: LoxValue by: right :: LoxValue line: line :: Integer -> LoxNumber =>
+    {left, right} match: [
+      {a :: Float, b :: Float} -> [a * b] on: Error do: [:_e | FloatLimits multiply: a by: b];
+      _ -> self numbers: left and: right line: line do: [:a :b | FloatLimits multiply: a by: b]
+    ]
+
+  class divide: left :: LoxValue by: right :: LoxValue line: line :: Integer -> LoxNumber =>
+    {left, right} match: [
+      {a :: Float, b :: Float} -> [a / b] on: Error do: [:_e | FloatLimits divide: a by: b];
+      _ -> self numbers: left and: right line: line do: [:a :b | FloatLimits divide: a by: b]
+    ]
+
+  class negate: value :: LoxValue line: line :: Integer -> LoxNumber =>
+    value match: [
+      // `a negated` answers 0.0 for 0.0, not -0.0; use it once it does (BT-6532).
+      a :: Float -> a * -1.0;
+      a :: Symbol -> FloatLimits negate: a;
+      _ -> LoxRuntimeError line: line message: "Operand must be a number."
+    ]
+
+  // === Comparison ===
+  class is: left :: LoxValue lessThan: right :: LoxValue line: line :: Integer -> Boolean =>
+    {left, right} match: [
+      {a :: Float, b :: Float} -> a < b;
+      _ -> self numbers: left and: right line: line do: [:a :b | FloatLimits is: a lessThan: b]
+    ]
+
+  class is: left :: LoxValue atMost: right :: LoxValue line: line :: Integer -> Boolean =>
+    {left, right} match: [
+      {a :: Float, b :: Float} -> a <= b;
+      _ ->
+        self
+          numbers: left
+          and: right
+          line: line
+          do: [:a :b | (FloatLimits is: a lessThan: b) or: [self is: a equalTo: b]]
+    ]
+
+  /// The value of `block` for two operands that must be numbers.
+  class numbers: left :: LoxValue
+      and: right :: LoxValue
+      line: line :: Integer
+      do: block :: Block(LoxNumber, LoxNumber, R) -> R =>
+    ((self isNumber: left) and: [self isNumber: right])
+      ifFalse: [LoxRuntimeError line: line message: "Operands must be numbers."]
+    block value: left value: right
+
+  class isNumber: value :: LoxValue -> Boolean =>
+    value match: [
+      _ :: Float -> true;
+      _ :: Symbol -> true;
+      _ -> false
+    ]
+
+  // === Text ===
+
+  /// What `print` writes for `value`.
+  ///
+  /// ## Examples
+  /// ```beamtalk
+  /// Operators display: 3.0     // => "3"
+  /// Operators display: 0.5     // => "0.5"
+  /// Operators display: 1.0e20  // => "1.0e20"
+  /// Operators display: nil     // => "nil"
+  /// ```
+  class display: value :: LoxValue -> String =>
+    value match: [
+      nil -> "nil";
+      s :: String -> s;
+      number :: Float -> self displayFloat: number;
+      #infinity -> "Infinity";
+      #negativeInfinity -> "-Infinity";
+      #nan -> "NaN";
+      f :: LoxFunction -> "<fn {f name}>";
+      m :: LoxBoundMethod -> "<fn {m method name}>";
+      _ :: LoxNative -> "<native fn>";
+      c :: LoxClass -> c name;
+      i :: LoxInstance -> "{i loxClass name} instance";
+      b -> b asString
+    ]
+
+  /// A whole number is written without its fraction, and up to 15 digits
+  /// also without an exponent. Zero can be negative.
+  class displayFloat: number :: Float -> String =>
+    number =:= -0.0 ifTrue: [^"-0"]
+    whole := number truncated
+    (whole asFloat == number and: [whole abs < 1000000000000000])
+      ifTrue: [whole asString]
+      ifFalse: [number asString]

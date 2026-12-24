@@ -1,0 +1,76 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// FloatLimits — arithmetic where a result or an operand is infinite or "not
+/// a number", by the rules of IEEE 754.
+///
+/// The BEAM has floats for neither: an operation that would make one raises
+/// an error instead. `LoxNumber` has symbols for them, and this class knows
+/// how to calculate with those. Both operands of each method may still be
+/// floats: then the exact result is too large, or a division by zero.
+///
+/// ## Examples
+/// ```beamtalk
+/// FloatLimits divide: 0.0 by: 0.0                  // => #nan
+/// FloatLimits divide: -2.0 by: 0.0                 // => #negativeInfinity
+/// FloatLimits add: #infinity to: #negativeInfinity // => #nan
+/// ```
+sealed typed Object subclass: FloatLimits
+
+  /// Add two numbers of which at least one is a symbol.
+  class add: left :: LoxNumber to: right :: LoxNumber -> LoxNumber =>
+    {left, right} match: [
+      {#nan, _} -> #nan;
+      {_, #nan} -> #nan;
+      {#infinity, #negativeInfinity} -> #nan;
+      {#negativeInfinity, #infinity} -> #nan;
+      {_ :: Float, _} -> right;
+      _ -> left
+    ]
+
+  class multiply: left :: LoxNumber by: right :: LoxNumber -> LoxNumber =>
+    (left == 0.0 or: [right == 0.0]) ifTrue: [^#nan]
+    self product: left by: right
+
+  class divide: left :: LoxNumber by: right :: LoxNumber -> LoxNumber =>
+    (left == 0.0 and: [right == 0.0]) ifTrue: [^#nan]
+    {left, right} match: [
+      {_ :: Symbol, _ :: Symbol} -> #nan;
+      {a :: Float, b :: Symbol} when: [b =/= #nan] -> (self sign: a) * (self sign: b) * 0.0;
+      _ -> self product: left by: right
+    ]
+
+  class negate: number :: LoxNumber -> LoxNumber =>
+    number match: [
+      // `a negated` answers 0.0 for 0.0, not -0.0; use it once it does (BT-6532).
+      a :: Float -> a * -1.0;
+      #infinity -> #negativeInfinity;
+      #negativeInfinity -> #infinity;
+      _ -> #nan
+    ]
+
+  class is: left :: LoxNumber lessThan: right :: LoxNumber -> Boolean =>
+    (left =:= #nan or: [right =:= #nan]) ifTrue: [^false]
+    {left, right} match: [
+      {a :: Float, b :: Float} -> a < b;
+      {#negativeInfinity, _} -> right =/= #negativeInfinity;
+      {_, #infinity} -> left =/= #infinity;
+      _ -> false
+    ]
+
+  /// The infinity with the sign of `number`.
+  class signed: number :: Float -> LoxNumber =>
+    (self sign: number) > 0.0 ifTrue: [#infinity] ifFalse: [#negativeInfinity]
+
+  /// The infinity with the sign of `left` times that of `right`.
+  class product: left :: LoxNumber by: right :: LoxNumber -> LoxNumber =>
+    (left =:= #nan or: [right =:= #nan]) ifTrue: [^#nan]
+    self signed: (self sign: left) * (self sign: right)
+
+  /// 1.0 or -1.0. Zero has a sign too.
+  class sign: number :: LoxNumber -> Float =>
+    number match: [
+      a :: Float -> (a < 0.0 or: [a =:= -0.0]) ifTrue: [-1.0] ifFalse: [1.0];
+      #negativeInfinity -> -1.0;
+      _ -> 1.0
+    ]

@@ -1,0 +1,21 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// LoxInstance — an object of a Lox class.
+///
+/// Its fields are a dictionary in a cell. The cell is also its identity: two
+/// instances are equal only if they have the same one.
+sealed typed Value subclass: LoxInstance
+  field: loxClass :: LoxClass
+  field: fields :: LoxCell(Dictionary(String, LoxValue))
+
+  /// A new instance of `loxClass`, with no fields.
+  class of: loxClass :: LoxClass -> LoxInstance =>
+    LoxInstance loxClass: loxClass fields: (LoxCell holding: #{})
+
+  /// The fields it has now.
+  contents -> Dictionary(String, LoxValue) => self.fields get
+
+  at: name :: String put: value :: LoxValue -> LoxValue =>
+    self.fields put: (self contents at: name put: value)
+    value

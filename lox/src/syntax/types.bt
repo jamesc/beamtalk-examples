@@ -1,0 +1,39 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// The kind of a token. The names are those of the characters, except for
+/// `#identifier`, `#string`, `#number` and the keywords.
+type TokenType =
+  | #leftParen | #rightParen | #leftBrace | #rightBrace | #comma | #dot | #minus | #plus
+  | #semicolon | #slash | #star | #bang | #bangEqual | #equal | #equalEqual | #greater
+  | #greaterEqual | #less | #lessEqual | #identifier | #string | #number | #and | #class | #else
+  | #false | #fun | #for | #if | #nil | #or | #print | #return | #super | #this | #true | #var
+  | #while | #eof
+
+/// An expression of the syntax tree.
+///
+/// The first group is what the parser makes. The resolver replaces the
+/// second group, which names variables, with the third, which says where they
+/// are, so an interpreter sees only the first and the third.
+type Expr =
+  | LiteralExpr | UnaryExpr | BinaryExpr | LogicalExpr | CallExpr | GetExpr | SetExpr | GroupingExpr
+  | VariableExpr | AssignExpr | ThisExpr | SuperExpr | Malformed | LocalExpr | GlobalExpr
+  | SetLocalExpr | SetGlobalExpr | SuperMethodExpr | FunctionExpr | ClassExpr
+
+/// A statement of the syntax tree, in the same three groups as `Expr`.
+type Stmt =
+  | ExpressionStmt | PrintStmt | BlockStmt | IfStmt | WhileStmt | ReturnStmt | VarStmt
+  | FunctionStmt | ClassStmt | Malformed | DefineLocalStmt | DefineGlobalStmt
+
+/// What a parse method answers: what it read, and the tokens after it.
+type Parsed(T) = Tuple(T, List(Token))
+
+/// What a local variable needs, given everything the program does with it:
+/// `#fixed`, nothing assigns it once it has a value, so it can be copied;
+/// `#assigned`, only the function that declares it assigns it;
+/// `#shared`, it is assigned and an inner function uses it, so the two must
+/// see the same variable.
+type Storage = #fixed | #assigned | #shared
+
+/// What a function body belongs to. An initializer is a method named `init`.
+type FunctionKind = #function | #method | #initializer

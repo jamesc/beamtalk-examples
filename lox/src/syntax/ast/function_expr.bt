@@ -1,0 +1,19 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// FunctionExpr — a function or method, resolved: evaluating it makes a
+/// `LoxFunction` that keeps the environment it was made in.
+sealed typed Value subclass: FunctionExpr
+  field: name :: String
+  field: kind :: FunctionKind
+  /// What each parameter needs, first to last.
+  field: parameters :: List(Storage)
+  field: body :: List(Stmt)
+  /// The line of the function's name.
+  field: line :: Integer
+
+  arity -> Integer => self.parameters size
+
+  /// Is any parameter assigned?
+  hasCells -> Boolean =>
+    self.parameters anySatisfy: [:storage | storage =/= #fixed]

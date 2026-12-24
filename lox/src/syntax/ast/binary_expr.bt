@@ -1,0 +1,9 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// BinaryExpr — `left operator right`, for the operators that always evaluate
+/// both sides.
+sealed typed Value subclass: BinaryExpr
+  field: left :: Expr
+  field: operator :: Token
+  field: right :: Expr

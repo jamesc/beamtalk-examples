@@ -1,0 +1,9 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// SuperMethodExpr — `super.method`, resolved. The superclass and `this` are
+/// variables around a method's parameters.
+sealed typed Value subclass: SuperMethodExpr
+  field: superclass :: Expr
+  field: receiver :: Expr
+  field: method :: Token

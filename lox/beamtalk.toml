@@ -1,0 +1,10 @@
+# Copyright 2026 James Casey
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "lox"
+version = "0.1.0"
+description = "Lox, the language of Crafting Interpreters, in Beamtalk"
+min-beamtalk = "0.10.0"
+
+[dependencies]

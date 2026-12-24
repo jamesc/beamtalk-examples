@@ -1,0 +1,380 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// Parser — turns tokens into a syntax tree by recursive descent (chapters 6
+/// and 8 to 13).
+///
+/// A parse method takes the tokens that are left and answers what it read
+/// with the tokens after it, so the parser has no state. The tokens always
+/// end in an `#eof`, so there is always a first one to look at.
+///
+/// Where a declaration cannot be read, `LoxSyntaxError` unwinds to it. A
+/// `Malformed` takes its place in the tree, and parsing goes on at the next
+/// thing that looks like a statement, so one run reports every mistake.
+///
+/// ## Examples
+/// ```beamtalk
+/// (Parser parse: (Scanner scan: "print 1; print 2;")) size   // => 2
+/// ```
+sealed typed Object subclass: Parser
+
+  /// The statements of a whole program.
+  class parse: tokens :: List(Token) -> List(Stmt) =>
+    {statements, _} := self declarations: tokens until: #eof after: #()
+    statements
+
+  /// The one expression `tokens` hold.
+  class parseExpression: tokens :: List(Token) -> Expr =>
+    {expression, rest} := self expression: tokens
+    self expect: #eof from: rest message: "Expect end of expression."
+    expression
+
+  // === Declarations ===
+
+  /// Declarations up to `end`, which is not read, or the end of the source.
+  /// `before` has those already read, last first.
+  class declarations: tokens :: List(Token)
+      until: end :: TokenType
+      after: before :: List(Stmt) -> Parsed(List(Stmt)) =>
+    type := tokens first type
+    (type =:= end or: [type =:= #eof])
+      ifTrue: [{before reversed, tokens}]
+      ifFalse: [
+        {statement, rest} := self declaration: tokens
+        self declarations: rest until: end after: #(statement | before)
+      ]
+
+  class declaration: tokens :: List(Token) -> Parsed(Stmt) =>
+    [
+      tokens first type match: [
+        #class -> self classDeclaration: tokens rest;
+        #fun -> self function: tokens rest kind: "function";
+        #var -> self varDeclaration: tokens rest;
+        _ -> self statement: tokens
+      ]
+    ]
+      on: LoxSyntaxError
+      do: [:e |
+        {Malformed problem: e problem, self synchronize: e tokens rest after: e tokens first}
+      ]
+
+  /// Skip to where a statement seems to start: after a `;`, or at a keyword
+  /// that begins one. `previous` is the token before `tokens`.
+  class synchronize: tokens :: List(Token) after: previous :: Token -> List(Token) =>
+    (tokens isEmpty or: [previous type =:= #semicolon])
+      ifTrue: [^self orEnd: tokens after: previous]
+    tokens first type match: [
+      #class -> tokens;
+      #fun -> tokens;
+      #var -> tokens;
+      #for -> tokens;
+      #if -> tokens;
+      #while -> tokens;
+      #print -> tokens;
+      #return -> tokens;
+      #eof -> tokens;
+      _ -> self synchronize: tokens rest after: tokens first
+    ]
+
+  /// `tokens`, or the `#eof` that was the last of them.
+  class orEnd: tokens :: List(Token) after: last :: Token -> List(Token) =>
+    tokens isEmpty ifTrue: [#(last)] ifFalse: [tokens]
+
+  class classDeclaration: tokens :: List(Token) -> Parsed(Stmt) =>
+    {name, afterName} := self expect: #identifier from: tokens message: "Expect class name."
+    {parent, afterParent} := self superclass: afterName
+    {_, body} := self expect: #leftBrace from: afterParent message: "Expect '\{' before class body."
+    {methods, afterMethods} := self methods: body
+    {_, rest} := self expect: #rightBrace from: afterMethods message: "Expect '}' after class body."
+    {ClassStmt name: name superclassName: parent methods: methods, rest}
+
+  class superclass: tokens :: List(Token) -> Parsed(Token | Nil) =>
+    tokens first type =:= #less ifFalse: [^{nil, tokens}]
+    self expect: #identifier from: tokens rest message: "Expect superclass name."
+
+  class methods: tokens :: List(Token) -> Parsed(List(FunctionStmt)) =>
+    type := tokens first type
+    (type =:= #rightBrace or: [type =:= #eof]) ifTrue: [^{#(), tokens}]
+    {method, afterFirst} := self function: tokens kind: "method"
+    {methods, rest} := self methods: afterFirst
+    {#(method | methods), rest}
+
+  /// A function from its name on. `kind` is what error messages call it.
+  class function: tokens :: List(Token) kind: kind :: String -> Parsed(FunctionStmt) =>
+    {name, afterName} := self expect: #identifier from: tokens message: "Expect {kind} name."
+    {_, first} := self expect: #leftParen from: afterName message: "Expect '(' after {kind} name."
+    {parameters, afterParameters} := first first type =:= #rightParen
+      ifTrue: [{#(), first}]
+      ifFalse: [self parameters: first]
+    {_, afterParen} := self
+      expect: #rightParen
+      from: afterParameters
+      message: "Expect ')' after parameters."
+    {_, inside} := self
+      expect: #leftBrace
+      from: afterParen
+      message: "Expect '\{' before {kind} body."
+    {body, rest} := self blockBody: inside
+    {FunctionStmt name: name parameters: parameters body: body, rest}
+
+  class parameters: tokens :: List(Token) -> Parsed(List(Token)) =>
+    {name, afterName} := self expect: #identifier from: tokens message: "Expect parameter name."
+    afterName first type =:= #comma ifFalse: [^{#(name), afterName}]
+    {names, rest} := self parameters: afterName rest
+    {#(name | names), rest}
+
+  class varDeclaration: tokens :: List(Token) -> Parsed(Stmt) =>
+    {name, afterName} := self expect: #identifier from: tokens message: "Expect variable name."
+    {initializer, afterValue} := afterName first type =:= #equal
+      ifTrue: [self expression: afterName rest]
+      ifFalse: [{LiteralExpr value: nil, afterName}]
+    {_, rest} := self
+      expect: #semicolon
+      from: afterValue
+      message: "Expect ';' after variable declaration."
+    {VarStmt name: name initializer: initializer, rest}
+
+  // === Statements ===
+  class statement: tokens :: List(Token) -> Parsed(Stmt) =>
+    rest := tokens rest
+    tokens first type match: [
+      #for -> self forStatement: rest;
+      #if -> self ifStatement: rest;
+      #print -> self printStatement: rest;
+      #return -> self returnStatement: rest keyword: tokens first;
+      #while -> self whileStatement: rest;
+      #leftBrace -> self block: rest;
+      _ -> self expressionStatement: tokens
+    ]
+
+  class block: tokens :: List(Token) -> Parsed(Stmt) =>
+    {statements, rest} := self blockBody: tokens
+    {BlockStmt statements: statements, rest}
+
+  /// The statements of a block whose opening brace has been read, and the
+  /// tokens after its closing brace.
+  class blockBody: tokens :: List(Token) -> Parsed(List(Stmt)) =>
+    {statements, end} := self declarations: tokens until: #rightBrace after: #()
+    {_, rest} := self expect: #rightBrace from: end message: "Expect '}' after block."
+    {statements, rest}
+
+  class ifStatement: tokens :: List(Token) -> Parsed(Stmt) =>
+    {condition, afterCondition} := self condition: tokens of: "if"
+    {thenBranch, afterThen} := self statement: afterCondition
+    afterThen first type =:= #else
+      ifFalse: [^{IfStmt condition: condition thenBranch: thenBranch elseBranch: nil, afterThen}]
+    {elseBranch, rest} := self statement: afterThen rest
+    {IfStmt condition: condition thenBranch: thenBranch elseBranch: elseBranch, rest}
+
+  class whileStatement: tokens :: List(Token) -> Parsed(Stmt) =>
+    {condition, afterCondition} := self condition: tokens of: "while"
+    {body, rest} := self statement: afterCondition
+    {WhileStmt condition: condition body: body, rest}
+
+  /// The parenthesized condition of the statement `keyword`.
+  class condition: tokens :: List(Token) of: keyword :: String -> Parsed(Expr) =>
+    {_, inside} := self expect: #leftParen from: tokens message: "Expect '(' after '{keyword}'."
+    {condition, afterCondition} := self expression: inside
+    {_, rest} := self
+      expect: #rightParen
+      from: afterCondition
+      message: "Expect ')' after {keyword} condition."
+    {condition, rest}
+
+  /// `for (initializer; condition; increment) body` is read as
+  /// `{ initializer while (condition) { body increment; } }`.
+  class forStatement: tokens :: List(Token) -> Parsed(Stmt) =>
+    {_, inside} := self expect: #leftParen from: tokens message: "Expect '(' after 'for'."
+    {initializer, afterInitializer} := inside first type match: [
+      #semicolon -> {nil, inside rest};
+      #var -> self varDeclaration: inside rest;
+      _ -> self expressionStatement: inside
+    ]
+    {condition, afterCondition} := afterInitializer first type =:= #semicolon
+      ifTrue: [{LiteralExpr value: true, afterInitializer}]
+      ifFalse: [self expression: afterInitializer]
+    {_, third} := self
+      expect: #semicolon
+      from: afterCondition
+      message: "Expect ';' after loop condition."
+    {increment, afterIncrement} := third first type =:= #rightParen
+      ifTrue: [{nil, third}]
+      ifFalse: [self expression: third]
+    {_, afterParen} := self
+      expect: #rightParen
+      from: afterIncrement
+      message: "Expect ')' after for clauses."
+    {body, rest} := self statement: afterParen
+    {self for: initializer while: condition step: increment do: body, rest}
+
+  class for: initializer :: Stmt | Nil
+      while: condition :: Expr
+      step: increment :: Expr | Nil
+      do: body :: Stmt -> Stmt =>
+    turn := increment
+      ifNil: [body]
+      ifNotNil: [:step | BlockStmt statements: #(body, (ExpressionStmt expression: step))]
+    loop := WhileStmt condition: condition body: turn
+    initializer ifNil: [loop] ifNotNil: [:first | BlockStmt statements: #(first, loop)]
+
+  class printStatement: tokens :: List(Token) -> Parsed(Stmt) =>
+    {value, afterValue} := self expression: tokens
+    {_, rest} := self expect: #semicolon from: afterValue message: "Expect ';' after value."
+    {PrintStmt expression: value, rest}
+
+  class returnStatement: tokens :: List(Token) keyword: keyword :: Token -> Parsed(Stmt) =>
+    tokens first type =:= #semicolon
+      ifTrue: [^{ReturnStmt keyword: keyword value: nil, tokens rest}]
+    {value, afterValue} := self expression: tokens
+    {_, rest} := self expect: #semicolon from: afterValue message: "Expect ';' after return value."
+    {ReturnStmt keyword: keyword value: value, rest}
+
+  class expressionStatement: tokens :: List(Token) -> Parsed(Stmt) =>
+    {expression, afterExpression} := self expression: tokens
+    {_, rest} := self
+      expect: #semicolon
+      from: afterExpression
+      message: "Expect ';' after expression."
+    {ExpressionStmt expression: expression, rest}
+
+  // === Expressions ===
+
+  /// An assignment, or an expression that binds tighter. What stands left of
+  /// the `=` is read as an expression first, and then must be something that
+  /// can be assigned.
+  class expression: tokens :: List(Token) -> Parsed(Expr) =>
+    {target, afterTarget} := self operation: tokens binding: 1
+    equals := afterTarget first
+    equals type =:= #equal ifFalse: [^{target, afterTarget}]
+    {value, rest} := self expression: afterTarget rest
+    assignment := target match: [
+      variable :: VariableExpr -> AssignExpr name: variable name value: value;
+      get :: GetExpr -> SetExpr object: get object name: get name value: value;
+      _ -> Malformed problem: (LoxError at: equals message: "Invalid assignment target.")
+    ]
+    {assignment, rest}
+
+  /// How tightly a binary operator binds; 0 for any other token.
+  class precedenceOf: type :: TokenType -> Integer =>
+    type match: [
+      #or -> 1;
+      #and -> 2;
+      #bangEqual -> 3;
+      #equalEqual -> 3;
+      #greater -> 4;
+      #greaterEqual -> 4;
+      #less -> 4;
+      #lessEqual -> 4;
+      #minus -> 5;
+      #plus -> 5;
+      #slash -> 6;
+      #star -> 6;
+      _ -> 0
+    ]
+
+  /// Operands joined by binary operators that bind at least as tightly as
+  /// `minimum`. One method does for the grammar's six levels.
+  class operation: tokens :: List(Token) binding: minimum :: Integer -> Parsed(Expr) =>
+    {left, rest} := self unary: tokens
+    self operationAfter: left tokens: rest binding: minimum
+
+  /// The same, with the first operand read already.
+  class operationAfter: left :: Expr
+      tokens: tokens :: List(Token)
+      binding: minimum :: Integer -> Parsed(Expr) =>
+    operator := tokens first
+    precedence := self precedenceOf: operator type
+    precedence < minimum ifTrue: [^{left, tokens}]
+    // The right operand takes only operators that bind tighter: all of them
+    // associate to the left.
+    {right, rest} := self operation: tokens rest binding: precedence + 1
+    whole := precedence <= 2
+      ifTrue: [LogicalExpr left: left operator: operator right: right]
+      ifFalse: [BinaryExpr left: left operator: operator right: right]
+    self operationAfter: whole tokens: rest binding: minimum
+
+  class unary: tokens :: List(Token) -> Parsed(Expr) =>
+    operator := tokens first
+    (operator type =:= #bang or: [operator type =:= #minus]) ifFalse: [
+      {primary, afterPrimary} := self primary: tokens
+      ^self callsOn: primary tokens: afterPrimary
+    ]
+    {right, rest} := self unary: tokens rest
+    {UnaryExpr operator: operator right: right, rest}
+
+  /// `callee` with the calls and property accesses that follow it.
+  class callsOn: callee :: Expr tokens: tokens :: List(Token) -> Parsed(Expr) =>
+    tokens first type match: [
+      #leftParen -> self call: callee tokens: tokens rest;
+      #dot -> self property: callee tokens: tokens rest;
+      _ -> {callee, tokens}
+    ]
+
+  class call: callee :: Expr tokens: tokens :: List(Token) -> Parsed(Expr) =>
+    {arguments, afterArguments} := tokens first type =:= #rightParen
+      ifTrue: [{#(), tokens}]
+      ifFalse: [self arguments: tokens count: 1]
+    {paren, rest} := self
+      expect: #rightParen
+      from: afterArguments
+      message: "Expect ')' after arguments."
+    self callsOn: (CallExpr callee: callee paren: paren arguments: arguments) tokens: rest
+
+  /// The arguments of a call from the `count`th on. The first one too many
+  /// is reported, and the rest are read all the same.
+  class arguments: tokens :: List(Token) count: count :: Integer -> Parsed(List(Expr)) =>
+    {argument, afterArgument} := self expression: tokens
+    checked := count =:= 256
+      ifTrue: [
+        Malformed
+          problem: (LoxError at: tokens first message: "Can't have more than 255 arguments.")
+      ]
+      ifFalse: [argument]
+    afterArgument first type =:= #comma ifFalse: [^{#(checked), afterArgument}]
+    {arguments, rest} := self arguments: afterArgument rest count: count + 1
+    {#(checked | arguments), rest}
+
+  class property: object :: Expr tokens: tokens :: List(Token) -> Parsed(Expr) =>
+    {name, rest} := self expect: #identifier from: tokens message: "Expect property name after '.'."
+    self callsOn: (GetExpr object: object name: name) tokens: rest
+
+  class primary: tokens :: List(Token) -> Parsed(Expr) =>
+    token := tokens first
+    rest := tokens rest
+    token type match: [
+      #false -> {LiteralExpr value: false, rest};
+      #true -> {LiteralExpr value: true, rest};
+      #nil -> {LiteralExpr value: nil, rest};
+      #number -> {LiteralExpr value: token literal, rest};
+      #string -> {LiteralExpr value: token literal, rest};
+      #this -> {ThisExpr keyword: token, rest};
+      #identifier -> {VariableExpr name: token, rest};
+      #super -> self superMethod: rest keyword: token;
+      #leftParen -> self grouping: rest;
+      _ -> LoxSyntaxError at: tokens message: "Expect expression."
+    ]
+
+  class superMethod: tokens :: List(Token) keyword: keyword :: Token -> Parsed(Expr) =>
+    {_, afterDot} := self expect: #dot from: tokens message: "Expect '.' after 'super'."
+    {method, rest} := self
+      expect: #identifier
+      from: afterDot
+      message: "Expect superclass method name."
+    {SuperExpr keyword: keyword method: method, rest}
+
+  class grouping: tokens :: List(Token) -> Parsed(Expr) =>
+    {expression, afterExpression} := self expression: tokens
+    {_, rest} := self
+      expect: #rightParen
+      from: afterExpression
+      message: "Expect ')' after expression."
+    {GroupingExpr expression: expression, rest}
+
+  // === Tokens ===
+
+  /// The first token, which must be a `type`, and the tokens after it.
+  class expect: type :: TokenType
+      from: tokens :: List(Token)
+      message: message :: String -> Parsed(Token) =>
+    tokens first type =:= type ifFalse: [^LoxSyntaxError at: tokens message: message]
+    {tokens first, tokens rest}

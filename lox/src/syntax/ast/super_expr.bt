@@ -1,0 +1,8 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// SuperExpr — `super.method`. The resolver replaces it with a
+/// `SuperMethodExpr`.
+sealed typed Value subclass: SuperExpr
+  field: keyword :: Token
+  field: method :: Token

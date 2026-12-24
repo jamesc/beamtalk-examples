@@ -1,0 +1,6 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// GroupingExpr — an expression in parentheses. The resolver drops it.
+sealed typed Value subclass: GroupingExpr
+  field: expression :: Expr

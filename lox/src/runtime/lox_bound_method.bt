@@ -1,0 +1,13 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// LoxBoundMethod — a method taken from an instance as a value, as in
+/// `var f = object.method;`. Taking it twice makes two values that are not
+/// equal.
+sealed typed Value subclass: LoxBoundMethod
+  field: receiver :: LoxInstance
+  field: method :: LoxFunction
+  field: identity :: Reference
+
+  class of: method :: LoxFunction on: receiver :: LoxInstance -> LoxBoundMethod =>
+    LoxBoundMethod receiver: receiver method: method identity: Reference new

@@ -1,0 +1,44 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// LoxSession — a Lox interpreter that remembers its global variables from
+/// one program to the next, as the prompt needs.
+///
+/// A session is an actor, and programs run in its process: the variables
+/// they change live there (see `LoxCell`). Two sessions share nothing.
+///
+/// ## Examples
+/// ```beamtalk
+/// lox := LoxSession spawn
+/// lox run: "var a = 20; fun twice(n) \{ return n * 2; }"
+/// (lox run: "print twice(a) + 2;") output   // => #("42")
+/// ```
+typed Actor subclass: LoxSession
+  /// Where a program's lines go: to standard output as they are printed, or
+  /// into the `LoxOutcome`.
+  state: toConsole :: Boolean = false
+
+  /// A session that prints to standard output.
+  class onConsole -> LoxSession => self spawnWith: #{#toConsole => true}
+
+  initialize -> Nil =>
+    LoxNative all do: [:native | (LoxCell global: native name) put: native]
+
+  /// Run `source`, if it has no mistakes that show before it runs.
+  run: source :: String -> LoxOutcome =>
+    {tokens, unscanned} := Scanner check: source
+    {program, unresolved} := Resolver resolve: (Parser parse: tokens)
+    problems := unscanned ++ unresolved
+    problems isEmpty ifFalse: [^LoxOutcome rejected: problems]
+    self execute: program
+
+  internal execute: program :: List(Stmt) -> LoxOutcome =>
+    printed :: LoxCell(List(String)) := LoxCell holding: #()
+    print := self.toConsole
+      ifTrue: [[:line :: String | Console printLine: line]]
+      ifFalse: [[:line :: String | printed put: #(line | printed get)]]
+    outcome := [
+      (Interpreter printing: print) run: program
+      LoxOutcome new
+    ] on: LoxRuntimeError do: [:e | LoxOutcome new withErrors: e report lines |> withExitCode: 70]
+    outcome withOutput: printed take reversed

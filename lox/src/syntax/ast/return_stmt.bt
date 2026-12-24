@@ -1,0 +1,8 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// ReturnStmt — `return value;`.
+sealed typed Value subclass: ReturnStmt
+  field: keyword :: Token
+  /// Nil for a bare `return;`.
+  field: value :: Expr | Nil

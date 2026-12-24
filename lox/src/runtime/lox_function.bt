@@ -1,0 +1,17 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// LoxFunction — a function or method of a Lox program: its code, and the
+/// environment it was made in.
+sealed typed Value subclass: LoxFunction
+  field: code :: FunctionExpr
+  field: environment :: Environment
+  /// Tells apart two functions made by running one declaration twice.
+  field: identity :: Reference
+
+  class of: code :: FunctionExpr in: environment :: Environment -> LoxFunction =>
+    LoxFunction code: code environment: environment identity: Reference new
+
+  name -> String => self.code name
+
+  arity -> Integer => self.code arity
