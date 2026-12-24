@@ -240,8 +240,8 @@ change: each push makes a new list cell, and setting a local variable copies
 the list down to it. The next section tells how much of the gap that is.
 
 **Against each other.** In the book the bytecode is far ahead of the tree. Here
-it is 1.4 times as fast at best, in `method_call`, `binary_trees` and `fib`, and
-level where a program mostly looks up methods, reads fields and makes
+it is about 1.3 times as fast in `method_call`, `binary_trees` and `fib`, and
+level or nearly so where a program mostly looks up methods, reads fields and makes
 instances, for which the two share the code. A step through the tree is a
 `match:` on the class of a node, and that is about as cheap for the BEAM as
 decoding an instruction.
@@ -313,8 +313,8 @@ Fixed for 0.10.0, all of them in the edge build 30186c0:
 - **`0.0 negated` answered `0.0`**, not `-0.0` (BT-7102).
 - **`"123" asFloat` raised "invalid argument"** without a word about the
   decimal point it wanted (BT-7102). It answers `123.0` now.
-- **A union as a block parameter's type needs parentheses**, and without them
-  the compiler reported some 20 errors, none of which said so (BT-7098).
+- **A union as a block parameter's type without parentheses gave some 20
+  errors**, none of which said that it needs them (BT-7098). Now one does.
 
 Open when this was written:
 
