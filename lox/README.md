@@ -39,10 +39,10 @@ programs besides that pass here: `number/nan_equality.lox`, and
 both interpreters.
 
 [`test/book_test.bt`](test/book_test.bt) runs them in `beamtalk test`, one
-test method for each directory and a subclass for each interpreter. It reads what a program should do from the
-program's comments, by the rules of the book's runner: every line of output,
-every mistake with its line, and the exit code. The files are the book's,
-copied into [`upstream/`](upstream/) under their MIT license; see
+test method for each directory and a subclass for each interpreter. It reads
+what a program should do from the program's comments, by the rules of the
+book's runner: every line of output, every mistake with its line, and the exit
+code. The files are the book's, copied into [`upstream/`](upstream/) under their MIT license; see
 [`upstream/README.md`](upstream/README.md).
 
 ## Running it
@@ -176,9 +176,9 @@ instruction, `<<$+, …>>`, would be up to ten times slower (BT-7110).
 The book's stack is an array that is written in place. Here it is an immutable
 list with the top first: pushing and popping are cheap, and a local variable is
 found by its distance from the top, which the compiler knows. That is why a
-variable far down costs more than one near the top. A call starts with a stack
-of its own that has only the callee and the arguments, so returning is
-forgetting it.
+variable far down costs more than one near the top. A call goes on with the
+caller's list, where the callee and the arguments are on top. It cannot change
+that list, so to return is to go back to the one the caller still has.
 
 The book's upvalues point into the stack and move to the heap when their
 variable goes. The resolver already knows which variables are assigned and

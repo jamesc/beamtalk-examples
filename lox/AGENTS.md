@@ -13,6 +13,7 @@ lox/
 │   ├── lox.bt              # Lox — `Lox run: "print 1;"`, and the command line
 │   ├── lox_session.bt      # LoxSession — an interpreter that keeps its globals (an actor)
 │   ├── lox_engine.bt       # LoxEngine — the protocol of the two interpreters
+│   ├── types.bt            # EngineName — #machine or #walker
 │   ├── lox_outcome.bt      # LoxOutcome — output, errors and exit code of a program
 │   ├── syntax/             # Source text to a resolved tree: Scanner, Parser, Resolver
 │   │   ├── types.bt        # Expr, Stmt and TokenType
@@ -20,11 +21,14 @@ lox/
 │   ├── runtime/            # What a program works with: types.bt (LoxValue), Operators,
 │   │                       # LoxCell, and functions, classes and instances
 │   ├── walker/             # Interpreter — runs the tree
-│   └── machine/            # Compiler — tree to bytecode (Chunk); VirtualMachine — runs it
+│   └── machine/            # Compiler — tree to bytecode (Chunk); VirtualMachine — runs it,
+│                           # with a Frame for each call and LoxClosure for functions
 ├── test/
 │   ├── book_test.bt        # Runs upstream/test; a subclass for each interpreter
 │   ├── front_end_book_test.bt # The chapters before there is an interpreter
 │   ├── lox_session_test.bt # What the book's tests leave out; again two subclasses
+│   ├── walker_*_test.bt, machine_*_test.bt # Those subclasses
+│   ├── lox_test.bt         # The command line
 │   ├── compiler_test.bt    # The bytecode of small programs
 │   └── fixtures/expectation.bt # Reads what a book test expects from its comments
 └── upstream/               # The book's tests, unmodified (MIT; see its README.md)

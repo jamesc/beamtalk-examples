@@ -22,12 +22,28 @@ typed Object subclass: Lox
   /// What the `run` script calls: run the file `args` names, or the prompt.
   /// With `--walker` first, the tree-walker does it.
   class main: args :: List(String) -> Nil =>
+    (self parse: args) match: [
+      nil -> self exit: 64 reporting: #("Usage: run [--walker] [file]");
+      {engine, file} ->
+        file
+          ifNil: [self prompt: (LoxSession onConsole: engine)]
+          ifNotNil: [:path | self runFile: path on: engine]
+    ]
+
+  /// The interpreter and the file, if any, that the command line asks for;
+  /// `nil` if it is not understood.
+  class parse: args :: List(String) -> Tuple(EngineName, String | Nil) | Nil =>
     args match: [
-      #() -> self prompt: (LoxSession onConsole: #machine);
-      #("--walker") -> self prompt: (LoxSession onConsole: #walker);
-      #(path) -> self runFile: path on: #machine;
-      #("--walker", path) -> self runFile: path on: #walker;
-      _ -> self exit: 64 reporting: #("Usage: run [--walker] [file]")
+      #("--walker" | rest) -> self file: rest on: #walker;
+      _ -> self file: args on: #machine
+    ]
+
+  class file: args :: List(String)
+      on: engine :: EngineName -> Tuple(EngineName, String | Nil) | Nil =>
+    args match: [
+      #() -> {engine, nil};
+      #(path) -> (path startsWith: "--") ifTrue: [nil] ifFalse: [{engine, path}];
+      _ -> nil
     ]
 
   class runFile: path :: String on: engine :: EngineName -> Nil =>
