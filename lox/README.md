@@ -210,33 +210,37 @@ program that makes instances for hours would grow without bound.
 ## Benchmarks
 
 The book's benchmarks ([`upstream/test/benchmark/`](upstream/test/benchmark/)),
-in seconds as the programs measure them themselves, or until stopped. One run
-of each, three at a time, on a virtual machine with 4 cores (Erlang/OTP 28);
-a second run of some differed by up to a quarter. They are not part of
-`beamtalk test`.
+in seconds as the programs measure them themselves, or until stopped, on a
+virtual machine with 4 cores (Erlang/OTP 28). Both interpreters ran a program
+at the same time. The first five are the middle one of three runs, the others
+a single run. They are not part of `beamtalk test`.
 
 | Benchmark | Tree-walker | Virtual machine | Times faster |
 |---|---:|---:|---:|
-| `fib`: `fib(35)`, 30 million calls | 146 | 61 | 2.4 |
-| `method_call` | 30 | 14 | 2.1 |
-| `binary_trees` | 249 | 129 | 1.9 |
-| `properties` | 66 | 39 | 1.7 |
-| `invocation` | 40 | 27 | 1.5 |
-| `zoo` | 41 | 31 | 1.3 |
-| `instantiation` | 108 | 86 | 1.3 |
-| `zoo_batch`: batches of 60,000 calls in 10 s | 39 batches | 72 batches | 1.8 |
-| `trees` | over 300 | 240 | |
-| `equality` | over 300 | 74 | |
-| `string_equality` | 121 | does not compile | |
+| `zoo_batch`: batches of 60,000 calls in 10 s | 26 batches | 58 batches | 2.2 |
+| `method_call` | 32 | 17 | 1.9 |
+| `zoo` | 61 | 36 | 1.7 |
+| `properties` | 82 | 57 | 1.4 |
+| `invocation` | 46 | 37 | 1.2 |
+| `fib`: `fib(35)`, 30 million calls | 104 | 46 | 2.3 |
+| `binary_trees` | 204 | 97 | 2.1 |
+| `instantiation` | 96 | 75 | 1.3 |
+| `trees` | over 300 | 249 | |
+| `equality` | over 300 | 111 | |
+| `string_equality` | 116 | does not compile | |
+
+The seconds say little about another day: the same program took up to half as
+long again in another round. How much faster the virtual machine is changed
+less, by a fifth or so around the figures here.
 
 `string_equality` has more than 256 constants in one function. The virtual
 machine could use a constant twice, but one of the book's tests,
 `limit/no_reuse_constants.lox`, says that it must not.
 
 The benchmarks were written for an interpreter in C, and show it here: a call
-of `fib` takes the tree-walker about 5 µs and the virtual machine 2. The
-virtual machine gains the most where a program computes and calls, and the
-least where it works with objects, since the two share the code for those. Of
+of `fib` takes the tree-walker about 3.5 µs and the virtual machine 1.5. The
+virtual machine gains the most where a program computes and calls functions.
+Where it works with objects the two share much of the code. Of
 the tree-walker's time a good part is not Lox's but goes to the `match:` that
 finds the kind of a node, see below.
 
