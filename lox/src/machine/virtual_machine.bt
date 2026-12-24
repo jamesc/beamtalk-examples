@@ -26,10 +26,6 @@ sealed typed Value subclass: VirtualMachine
   class printing: print :: Block(String, Object) -> VirtualMachine =>
     VirtualMachine print: print
 
-  /// How deep calls can nest. The BEAM's stack grows as needed, so this is
-  /// only to end a recursion that does not end itself.
-  class deepest -> Integer => 10000
-
   /// Compile and run a whole program. Answers the limits of the bytecode it
   /// exceeds; then it does not run. A mistake while it runs raises a
   /// `LoxRuntimeError`.
@@ -246,7 +242,7 @@ sealed typed Value subclass: VirtualMachine
       line: line :: Integer
       in: frame :: Frame -> Stack =>
     self check: count against: f arity line: line
-    frame depth =:= VirtualMachine deepest
+    frame depth =:= LoxRuntimeError deepestCall
       ifTrue: [LoxRuntimeError line: line message: "Stack overflow."]
     result := self run: f chunk code stack: stack in: (frame calling: f)
     #(result | (self drop: count + 1 from: stack))

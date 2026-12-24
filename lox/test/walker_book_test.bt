@@ -1,9 +1,10 @@
 // Copyright 2026 James Casey
 // SPDX-License-Identifier: Apache-2.0
 
-// WalkerBookTest — the book's tests on the tree-walking interpreter. The
-// book's own runner skips `limit` for its tree-walker too: those programs
-// exceed limits that only bytecode has.
+// WalkerBookTest — the book's tests on the tree-walking interpreter. Of
+// `limit` it runs only `stack_overflow.lox`: the others are about limits that
+// only bytecode has, and the book's own runner skips them all for its
+// tree-walker.
 typed BookTest subclass: WalkerBookTest
 
   engine -> EngineName => #walker

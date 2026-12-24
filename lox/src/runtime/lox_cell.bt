@@ -44,6 +44,10 @@ sealed typed Value subclass: LoxCell(T)
   getOr: block :: Block(T) -> T =>
     ProcessDictionary at: self.key ifAbsent: block
 
+  /// The value the cell holds, for the last time: nothing uses the cell after
+  /// this.
+  take -> T => ProcessDictionary erase: self.key
+
   /// Hold `value` from now on.
   put: value :: T -> T =>
     ProcessDictionary at: self.key put: value

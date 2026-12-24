@@ -47,7 +47,7 @@ typed Actor subclass: LoxSession
       problems := (self enginePrinting: print) run: program
       problems isEmpty ifTrue: [LoxOutcome new] ifFalse: [LoxOutcome rejected: problems]
     ] on: LoxRuntimeError do: [:e | LoxOutcome new withErrors: e report lines |> withExitCode: 70]
-    outcome withOutput: printed get reversed
+    outcome withOutput: printed take reversed
 
   internal enginePrinting: print :: Block(String, Object) -> LoxEngine =>
     self.engine match: [

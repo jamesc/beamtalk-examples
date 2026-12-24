@@ -71,6 +71,9 @@ abstract typed TestCase subclass: BookTest
 
   testWhile -> Nil => self checkDirectory: "while"
 
+  // The rest of `limit` is only for the virtual machine, see MachineBookTest.
+  testStackOverflow -> Nil => self checkAll: #("limit/stack_overflow.lox")
+
   // The files outside any directory.
   testTopLevel -> Nil =>
     self checkAll: #("empty_file.lox", "precedence.lox", "unexpected_character.lox")

@@ -67,6 +67,10 @@ abstract typed TestCase subclass: LoxSessionTest
     self assert: (self printed: "1234567.5") equals: "1234567.5"
     self assert: (self printed: "1000000000000000000000") equals: "1.0e21"
 
+  testNumberTooLargeForAFloat -> Nil =>
+    self assert: (self printed: ("9" repeat: 400)) equals: "Infinity"
+    self assert: (self printed: ("9" repeat: 400) ++ ".5") equals: "Infinity"
+
   testNegativeZero -> Nil =>
     self assert: (self printed: "-0") equals: "-0"
     self assert: (self printed: "1 / -0") equals: "-Infinity"

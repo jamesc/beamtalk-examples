@@ -12,7 +12,7 @@ sealed typed Value subclass: Token
   /// The source text of the token.
   field: lexeme :: String
   /// The value of a number or string token.
-  field: literal :: Float | String | Nil = nil
+  field: literal :: LoxNumber | String | Nil = nil
   field: line :: Integer
 
   /// The token as the book's scanner prints it: its type, its text and its
