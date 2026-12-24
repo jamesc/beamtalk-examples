@@ -1,0 +1,176 @@
+# Copyright 2026 James Casey
+# SPDX-License-Identifier: Apache-2.0
+
+# The actor-messaging benchmark: gossip-glomers broadcast 3d and 3e, kafka 5c
+# and txn 6c under Maelstrom, against edge Beamtalk, once a night. Nothing here
+# runs on pull requests or on main. gossip-glomers/README.md, "Benchmark", has
+# the metrics, the thresholds and the run-to-run variance behind them.
+#
+# Results are kept as the vs-elixir nightly in jamesc/beamtalk keeps its own: a
+# results.json artifact, compared with the last passing night of the same
+# branch. A metric over its threshold is measured again on a fresh runner (job
+# confirm), and the night fails only if it is over in both.
+
+name: Benchmark
+
+on:
+  schedule:
+    - cron: '11 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ARTIFACT_NAME: gossip-glomers-bench
+
+jobs:
+  bench:
+    name: gossip-glomers benchmark
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read # list and download the previous night's artifact
+    outputs:
+      over: ${{ steps.compare.outputs.over }}
+      baseline_run_id: ${{ steps.baseline.outputs.run_id }}
+    defaults:
+      run:
+        working-directory: gossip-glomers
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-maelstrom
+
+      - name: Test the benchmark script
+        run: python3 -m unittest bench_test
+
+      - name: Run the benchmark
+        run: ./bench.py run --meta "sha=$(git rev-parse --short HEAD)" "ref=$GITHUB_REF_NAME"
+
+      - name: Fetch the previous night's results
+        id: baseline
+        run: |
+          # Newest unexpired artifact of that name from a run on this branch.
+          run_id=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" \
+            -f name="$ARTIFACT_NAME" -f per_page=100 \
+            --jq "[.artifacts[] | select(.expired == false and .workflow_run.head_branch == \"$GITHUB_REF_NAME\")] | first | .workflow_run.id // empty")
+          if [ -z "$run_id" ]; then
+            echo "No earlier results for branch $GITHUB_REF_NAME: first run."
+            exit 0
+          fi
+          mkdir -p bench-baseline
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" -n "$ARTIFACT_NAME" -D bench-baseline
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "Baseline: run $run_id"
+
+      - name: Compare with the previous night
+        id: compare
+        run: |
+          args=(bench-out/results.json --summary "$GITHUB_STEP_SUMMARY" --defer --over-out bench-out/over.txt)
+          if [ -f bench-baseline/results.json ]; then
+            args+=(--baseline bench-baseline/results.json)
+          fi
+          ./bench.py compare "${args[@]}"
+          if [ -s bench-out/over.txt ]; then
+            echo "over=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "over=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # With a metric over its threshold, the confirming job stores the result
+      # (or nothing, if it fails), so a regressed night never becomes the baseline.
+      - name: Store tonight's results
+        if: steps.compare.outputs.over == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: gossip-glomers/bench-out/results.json
+          retention-days: 90
+
+      - name: Keep the first measurement
+        if: steps.compare.outputs.over == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gossip-glomers-bench-first
+          path: gossip-glomers/bench-out/results.json
+          retention-days: 1
+
+      - name: Keep the report and Maelstrom logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gossip-glomers-bench-report
+          path: |
+            gossip-glomers/bench-out/report.md
+            gossip-glomers/bench-out/*.log
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # A fresh runner, not a retry in the job above: runner speed is the noise.
+  confirm:
+    name: Confirm on a fresh runner
+    needs: bench
+    if: needs.bench.outputs.over == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        working-directory: gossip-glomers
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BASELINE_RUN_ID: ${{ needs.bench.outputs.baseline_run_id }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-maelstrom
+
+      - name: Run the benchmark
+        run: ./bench.py run --meta "sha=$(git rev-parse --short HEAD)" "ref=$GITHUB_REF_NAME"
+
+      - name: Fetch the first measurement and the same baseline
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n gossip-glomers-bench-first -D bench-first
+          if [ -n "$BASELINE_RUN_ID" ]; then
+            mkdir -p bench-baseline
+            gh run download "$BASELINE_RUN_ID" --repo "$GITHUB_REPOSITORY" -n "$ARTIFACT_NAME" -D bench-baseline
+          fi
+
+      - name: Confirm the metrics over their thresholds
+        run: |
+          args=(bench-out/results.json --first bench-first/results.json
+                --summary "$GITHUB_STEP_SUMMARY" --merged-out bench-out/merged/results.json)
+          if [ -f bench-baseline/results.json ]; then
+            args+=(--baseline bench-baseline/results.json)
+          fi
+          mkdir -p bench-out/merged
+          ./bench.py confirm "${args[@]}"
+
+      # Only reached when nothing was confirmed.
+      - name: Store tonight's results
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: gossip-glomers/bench-out/merged/results.json
+          retention-days: 90
+
+      - name: Keep the report and Maelstrom logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gossip-glomers-bench-report-confirm
+          path: |
+            gossip-glomers/bench-out/report.md
+            gossip-glomers/bench-out/*.log
+          retention-days: 14
+          if-no-files-found: ignore

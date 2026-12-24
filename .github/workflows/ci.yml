@@ -102,7 +102,7 @@ jobs:
             # Its own step, so that a failing diff fails the job instead of
             # reading as "nothing changed".
             changed=$(git diff --name-only "$BASE...HEAD")
-            grep -qE '^(gossip-glomers/|\.github/workflows/ci\.yml$)' <<<"$changed" || needed=false
+            grep -qE '^(gossip-glomers/|\.github/actions/setup-maelstrom/|\.github/workflows/ci\.yml$)' <<<"$changed" || needed=false
           fi
           echo "needed=$needed" >> "$GITHUB_OUTPUT"
 
@@ -112,61 +112,13 @@ jobs:
     if: needs.maelstrom-needed.outputs.needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      MAELSTROM_VERSION: 0.2.4
-      # Of the release's maelstrom.tar.bz2. Change it only with the version.
-      MAELSTROM_SHA256: 301ec71d6b12af0d765edb413f5cf5aa1046b5609bd4e31376a0b549548e5799
     defaults:
       run:
         working-directory: gossip-glomers
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Erlang/OTP
-        uses: erlef/setup-beam@v1
-        with:
-          otp-version: "29"
-
-      - name: Install Beamtalk (edge)
-        working-directory: .
-        run: |
-          curl -fsSL https://beamtalk.dev/install.sh | sudo sh -s -- --edge --prefix /usr/local
-          beamtalk --version
-
-      - name: Install a JDK
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      # Maelstrom draws its reports with these. Their packages are cached, one
-      # set per runner image: downloading them has stalled for six minutes.
-      - name: Name the runner image
-        id: image
-        run: echo "name=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
-
-      - name: Cache the report tools' packages
-        uses: actions/cache@v4
-        with:
-          path: ~/apt-debs
-          key: apt-reports-${{ steps.image.outputs.name }}
-
-      - name: Install Graphviz and gnuplot
-        run: |
-          mkdir -p "$HOME/apt-debs"
-          sudo cp "$HOME"/apt-debs/*.deb /var/cache/apt/archives/ 2>/dev/null || true
-          sudo apt-get update
-          sudo apt-get install -y -o APT::Keep-Downloaded-Packages=true graphviz gnuplot-nox
-          cp /var/cache/apt/archives/*.deb "$HOME/apt-debs/" 2>/dev/null || true
-
-      - name: Install Maelstrom
-        working-directory: ${{ runner.temp }}
-        run: |
-          curl -fsSL -o maelstrom.tar.bz2 \
-            "https://github.com/jepsen-io/maelstrom/releases/download/v$MAELSTROM_VERSION/maelstrom.tar.bz2"
-          echo "$MAELSTROM_SHA256  maelstrom.tar.bz2" | sha256sum -c -
-          tar xjf maelstrom.tar.bz2
-          echo "MAELSTROM=$PWD/maelstrom/maelstrom" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/setup-maelstrom
 
       # ./run gives each challenge the parameters from its page. The options here
       # are added after those, and Maelstrom takes the last value of an option.

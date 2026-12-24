@@ -1,0 +1,63 @@
+# Copyright 2026 James Casey
+# SPDX-License-Identifier: Apache-2.0
+#
+# Everything a gossip-glomers challenge needs to run under Maelstrom. Shared by
+# the maelstrom job in ci.yml and the benchmark in bench.yml, so the two cannot
+# drift apart. The caller checks out the repository first.
+name: Set up Maelstrom
+description: Install Erlang/OTP, edge Beamtalk, a JDK, Graphviz, gnuplot and Maelstrom; sets MAELSTROM.
+runs:
+  using: composite
+  steps:
+    - name: Install Erlang/OTP
+      uses: erlef/setup-beam@v1
+      with:
+        otp-version: "29"
+
+    - name: Install Beamtalk (edge)
+      shell: bash
+      run: |
+        curl -fsSL https://beamtalk.dev/install.sh | sudo sh -s -- --edge --prefix /usr/local
+        beamtalk --version
+
+    - name: Install a JDK
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: "21"
+
+    # Maelstrom draws its reports with these. Their packages are cached, one
+    # set per runner image: downloading them has stalled for six minutes.
+    - name: Name the runner image
+      id: image
+      shell: bash
+      run: echo "name=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+
+    - name: Cache the report tools' packages
+      uses: actions/cache@v4
+      with:
+        path: ~/apt-debs
+        key: apt-reports-${{ steps.image.outputs.name }}
+
+    - name: Install Graphviz and gnuplot
+      shell: bash
+      run: |
+        mkdir -p "$HOME/apt-debs"
+        sudo cp "$HOME"/apt-debs/*.deb /var/cache/apt/archives/ 2>/dev/null || true
+        sudo apt-get update
+        sudo apt-get install -y -o APT::Keep-Downloaded-Packages=true graphviz gnuplot-nox
+        cp /var/cache/apt/archives/*.deb "$HOME/apt-debs/" 2>/dev/null || true
+
+    - name: Install Maelstrom
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      env:
+        MAELSTROM_VERSION: 0.2.4
+        # Of the release's maelstrom.tar.bz2. Change it only with the version.
+        MAELSTROM_SHA256: 301ec71d6b12af0d765edb413f5cf5aa1046b5609bd4e31376a0b549548e5799
+      run: |
+        curl -fsSL -o maelstrom.tar.bz2 \
+          "https://github.com/jepsen-io/maelstrom/releases/download/v$MAELSTROM_VERSION/maelstrom.tar.bz2"
+        echo "$MAELSTROM_SHA256  maelstrom.tar.bz2" | sha256sum -c -
+        tar xjf maelstrom.tar.bz2
+        echo "MAELSTROM=$PWD/maelstrom/maelstrom" >> "$GITHUB_ENV"
