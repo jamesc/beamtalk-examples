@@ -1,0 +1,8 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// IfStmt — `if (condition) thenBranch else elseBranch`.
+sealed typed Value subclass: IfStmt
+  field: condition :: Expr
+  field: thenBranch :: Stmt
+  field: elseBranch :: Stmt | Nil

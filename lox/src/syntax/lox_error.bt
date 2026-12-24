@@ -1,0 +1,26 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// LoxError — a mistake found in Lox source before it runs.
+///
+/// ## Examples
+/// ```beamtalk
+/// (LoxError line: 3 message: "Unexpected character.") report   // => "[line 3] Error: Unexpected character."
+/// ```
+sealed typed Value subclass: LoxError
+  field: line :: Integer
+  /// What the mistake is at: ` at 'x'`, ` at end`, or empty.
+  field: location :: String = ""
+  field: message :: String
+
+  /// A mistake at `token`.
+  class at: token :: Token message: message :: String -> LoxError =>
+    location := token type =:= #eof ifTrue: [" at end"] ifFalse: [" at '{token lexeme}'"]
+    LoxError line: token line location: location message: message
+
+  /// A mistake on `line`, for which there is no token.
+  class line: line :: Integer message: message :: String -> LoxError =>
+    LoxError line: line location: "" message: message
+
+  /// The message as both of the book's interpreters write it.
+  report -> String => "[line {self.line}] Error{self.location}: {self.message}"

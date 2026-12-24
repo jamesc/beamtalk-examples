@@ -1,0 +1,6 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// PrintStmt — `print expression;`.
+sealed typed Value subclass: PrintStmt
+  field: expression :: Expr

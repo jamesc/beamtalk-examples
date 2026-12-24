@@ -1,0 +1,8 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// VarStmt — `var name = initializer;`. The resolver replaces it with a
+/// `DefineLocalStmt` or a `DefineGlobalStmt`.
+sealed typed Value subclass: VarStmt
+  field: name :: Token
+  field: initializer :: Expr

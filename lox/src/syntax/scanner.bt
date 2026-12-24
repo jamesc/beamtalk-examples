@@ -1,0 +1,167 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// Scanner — splits Lox source into tokens (chapter 4).
+///
+/// The scanner is one `match:` over the front of the source, with binary
+/// patterns: each arm names the characters it takes and `rest`, what is left.
+/// The longer of two operators comes first, so `!=` is never read as `!` and
+/// `=`.
+///
+/// ## Examples
+/// ```beamtalk
+/// (Scanner scan: "a != 1") collect: [:t | t type]   // => #(#identifier, #bangEqual, #number, #eof)
+/// ```
+sealed typed Value subclass: Scanner
+  field: line :: Integer = 1
+  /// The tokens so far, last first.
+  field: tokens :: List(Token) = #()
+  /// The mistakes so far, last first.
+  field: problems :: List(LoxError) = #()
+
+  /// The tokens of `source`, the last of them an `#eof`.
+  class scan: source :: String -> List(Token) => (Scanner new scan: source) tokens reversed
+
+  /// The tokens of `source`, and the mistakes in it. Scanning goes on after a
+  /// mistake.
+  ///
+  /// ## Examples
+  /// ```beamtalk
+  /// {tokens, problems} := Scanner check: "a @ b"
+  /// tokens size            // => 3
+  /// problems first report  // => "[line 1] Error: Unexpected character."
+  /// ```
+  class check: source :: String -> Tuple(List(Token), List(LoxError)) =>
+    scanner := Scanner new scan: source
+    {scanner tokens reversed, scanner problems reversed}
+
+  /// This scanner after reading the whole of `source`.
+  scan: source :: Binary -> Scanner =>
+    source match: [
+      <<>> -> self add: #eof lexeme: "";
+      <<"\n", rest/binary>> -> (self withLine: self.line + 1) scan: rest;
+      <<" ", rest/binary>> -> self scan: rest;
+      <<"\t", rest/binary>> -> self scan: rest;
+      <<"\r", rest/binary>> -> self scan: rest;
+      <<"//", rest/binary>> -> self scan: (self skipLine: rest);
+      <<"!=", rest/binary>> -> (self add: #bangEqual lexeme: "!=") scan: rest;
+      <<"==", rest/binary>> -> (self add: #equalEqual lexeme: "==") scan: rest;
+      <<">=", rest/binary>> -> (self add: #greaterEqual lexeme: ">=") scan: rest;
+      <<"<=", rest/binary>> -> (self add: #lessEqual lexeme: "<=") scan: rest;
+      <<"!", rest/binary>> -> (self add: #bang lexeme: "!") scan: rest;
+      <<"=", rest/binary>> -> (self add: #equal lexeme: "=") scan: rest;
+      <<">", rest/binary>> -> (self add: #greater lexeme: ">") scan: rest;
+      <<"<", rest/binary>> -> (self add: #less lexeme: "<") scan: rest;
+      <<"(", rest/binary>> -> (self add: #leftParen lexeme: "(") scan: rest;
+      <<")", rest/binary>> -> (self add: #rightParen lexeme: ")") scan: rest;
+      <<"\{", rest/binary>> -> (self add: #leftBrace lexeme: "\{") scan: rest;
+      <<"}", rest/binary>> -> (self add: #rightBrace lexeme: "}") scan: rest;
+      <<",", rest/binary>> -> (self add: #comma lexeme: ",") scan: rest;
+      <<".", rest/binary>> -> (self add: #dot lexeme: ".") scan: rest;
+      <<"-", rest/binary>> -> (self add: #minus lexeme: "-") scan: rest;
+      <<"+", rest/binary>> -> (self add: #plus lexeme: "+") scan: rest;
+      <<";", rest/binary>> -> (self add: #semicolon lexeme: ";") scan: rest;
+      <<"/", rest/binary>> -> (self add: #slash lexeme: "/") scan: rest;
+      <<"*", rest/binary>> -> (self add: #star lexeme: "*") scan: rest;
+      <<"""", rest/binary>> -> self string: rest;
+      <<c, _/binary>> -> self wordOrNumber: source startingWith: c
+    ]
+
+  /// Read what is not punctuation: `source` starts with the byte `c`.
+  wordOrNumber: source :: Binary startingWith: c :: Integer -> Scanner =>
+    (self isDigit: c) ifTrue: [^self number: source]
+    (self isLetter: c) ifTrue: [^self word: source]
+    self unexpected: source
+
+  /// A number: digits, then a fraction if a digit follows the dot.
+  number: source :: Binary -> Scanner =>
+    whole := self span: source from: 0 while: [:c | self isDigit: c]
+    fraction := self span: source from: whole + 1 while: [:c | self isDigit: c]
+    hasFraction := fraction > (whole + 1) and: [(source byteAt: whole) =:= 46]
+    {text, rest} := self split: source at: (hasFraction ifTrue: [fraction] ifFalse: [whole])
+    (self add: #number lexeme: text literal: text asFloat) scan: rest
+
+  /// An identifier or a keyword.
+  word: source :: Binary -> Scanner =>
+    size := self span: source from: 0 while: [:c | (self isLetter: c) or: [self isDigit: c]]
+    {text, rest} := self split: source at: size
+    (self add: (self keyword: text) lexeme: text) scan: rest
+
+  /// A string, whose opening quote has been read. It may span lines.
+  string: source :: Binary -> Scanner =>
+    end := source indexOf: """"
+    end isNil ifTrue: [
+      ^(self skipLines: source) problem: "Unterminated string." |> scan: <<>>
+    ]
+    {text, rest} := self split: source at: end - 1
+    (self skipLines: text) add: #string lexeme: """{text}""" literal: text
+      |> scan: (rest part: 1 size: rest size - 1)
+
+  /// A character no token starts with. It is skipped.
+  unexpected: source :: Binary -> Scanner =>
+    source match: [
+      <<_/utf8, rest/binary>> -> (self problem: "Unexpected character.") scan: rest;
+      <<_, rest/binary>> -> (self problem: "Unexpected character.") scan: rest
+    ]
+
+  /// The type of the word `text`: a keyword's own, or `#identifier`.
+  keyword: text :: String -> TokenType =>
+    text match: [
+      "and" -> #and;
+      "class" -> #class;
+      "else" -> #else;
+      "false" -> #false;
+      "for" -> #for;
+      "fun" -> #fun;
+      "if" -> #if;
+      "nil" -> #nil;
+      "or" -> #or;
+      "print" -> #print;
+      "return" -> #return;
+      "super" -> #super;
+      "this" -> #this;
+      "true" -> #true;
+      "var" -> #var;
+      "while" -> #while;
+      _ -> #identifier
+    ]
+
+  // === Characters ===
+  isDigit: c :: Integer -> Boolean => c >= 48 and: [c <= 57]
+
+  isLetter: c :: Integer -> Boolean =>
+    (c >= 97 and: [c <= 122]) or: [(c >= 65 and: [c <= 90]) or: [c =:= 95]]
+
+  /// The offset of the first byte of `source`, at `offset` or after, that
+  /// does not pass `test`.
+  span: source :: Binary from: offset :: Integer while: test :: Block(Integer, Boolean) -> Integer =>
+    size := source size
+    end := offset
+    [end < size and: [test value: (source byteAt: end)]] whileTrue: [end := end + 1]
+    end
+
+  /// The first `size` bytes of `source` as text, and the bytes after them.
+  split: source :: Binary at: size :: Integer -> Tuple(String, Binary) =>
+    {(source part: 0 size: size) asStringUnchecked, source part: size size: source size - size}
+
+  /// `source` from its first line break on.
+  skipLine: source :: Binary -> Binary =>
+    end := source indexOf: "\n"
+    end isNil ifTrue: [^<<>>]
+    source part: end - 1 size: source size - end + 1
+
+  // === What has been read ===
+  add: type :: TokenType lexeme: lexeme :: String -> Scanner =>
+    self add: type lexeme: lexeme literal: nil
+
+  add: type :: TokenType
+      lexeme: lexeme :: String
+      literal: literal :: Float | String | Nil -> Scanner =>
+    token := Token type: type lexeme: lexeme literal: literal line: self.line
+    self withTokens: #(token | self.tokens)
+
+  problem: message :: String -> Scanner =>
+    self withProblems: #((LoxError line: self.line message: message) | self.problems)
+
+  /// Count the line breaks of `text`.
+  skipLines: text :: Binary -> Scanner => self withLine: self.line + (text split: "\n") size - 1

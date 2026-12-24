@@ -1,0 +1,9 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// LogicalExpr — `left and right` or `left or right`, which evaluate `right` only
+/// if `left` does not decide.
+sealed typed Value subclass: LogicalExpr
+  field: left :: Expr
+  field: operator :: Token
+  field: right :: Expr

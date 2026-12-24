@@ -1,0 +1,12 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// Local — a local variable, as the resolver sees it.
+sealed typed Value subclass: Local
+  field: name :: String
+  /// Tells the variables of a program apart: many may have one name.
+  field: id :: Integer
+  /// How many blocks and functions are around its declaration.
+  field: depth :: Integer
+  /// How many functions are around its declaration.
+  field: functionDepth :: Integer

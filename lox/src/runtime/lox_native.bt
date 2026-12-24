@@ -1,0 +1,14 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// LoxNative — a function of the interpreter that a Lox program can call.
+sealed typed Value subclass: LoxNative
+  field: name :: String
+  field: arity :: Integer
+  /// Takes the list of arguments.
+  field: block :: Block(List(LoxValue), LoxValue)
+
+  /// The functions every program can call. Lox has one: `clock()`, the
+  /// seconds since some moment in the past.
+  class all -> List(LoxNative) =>
+    #(LoxNative name: "clock" arity: 0 block: [:_arguments | Time nowUs / 1000000.0])

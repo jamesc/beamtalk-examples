@@ -1,0 +1,21 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// LoxSyntaxError — raised by the parser where it cannot go on, and caught
+/// at the nearest enclosing declaration.
+///
+/// Exceptions have no fields, so the tokens from the mistake on travel as
+/// the exception's `reason`.
+typed Error subclass: LoxSyntaxError
+
+  /// Report that the first of `tokens` is not what the grammar allows.
+  class at: tokens :: List(Token) message: message :: String -> Never =>
+    self signal: message reason: tokens
+
+  /// The tokens from the mistake on.
+  tokens -> List(Token) =>
+    tokens :: List(Token) := self reason
+    tokens
+
+  /// The mistake, to report.
+  problem -> LoxError => LoxError at: self tokens first message: self message

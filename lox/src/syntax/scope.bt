@@ -1,0 +1,51 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// Scope — what the resolver knows at one point of a program: the local
+/// variables in sight, and what kind of code it is in.
+///
+/// `locals` has exactly the variables the environment will hold when the
+/// program gets here, in the same order. So the position of a variable in
+/// one is its position in the other.
+sealed typed Value subclass: Scope
+  /// The local variables, innermost first.
+  field: locals :: List(Local) = #()
+  /// How many blocks and functions are around this point; 0 for the top
+  /// level, whose variables are global.
+  field: depth :: Integer = 0
+  /// How many functions are around this point.
+  field: functionDepth :: Integer = 0
+  /// The function this point is in, or nil at the top level.
+  field: function :: FunctionKind | Nil = nil
+  /// The class body this point is in, or nil outside of any.
+  field: inClass :: #class | #subclass | Nil = nil
+  /// The local variable whose initializer this point is in, or nil.
+  field: initializing :: String | Nil = nil
+
+  isGlobal -> Boolean => self.depth =:= 0
+
+  /// This scope with `local` in sight.
+  with: local :: Local -> Scope => self withLocals: #(local | self.locals)
+
+  /// A block in this scope.
+  block -> Scope => self withDepth: self.depth + 1
+
+  /// The parameters and body of a function in this scope.
+  function: kind :: FunctionKind -> Scope =>
+    self block withFunctionDepth: self.functionDepth + 1 |> withFunction: kind
+
+  /// The position of the innermost variable called `name`, or nil if it is
+  /// not a local one.
+  indexOf: name :: String -> Integer | Nil => self find: name in: self.locals from: 0
+
+  find: name :: String in: locals :: List(Local) from: index :: Integer -> Integer | Nil =>
+    locals match: [
+      #() -> nil;
+      #(local | rest) -> (local name =:= name)
+        ifTrue: [index]
+        ifFalse: [self find: name in: rest from: index + 1]
+    ]
+
+  /// Has this block already declared `name`?
+  declares: name :: String -> Boolean =>
+    self.locals anySatisfy: [:local | local name =:= name and: [local depth =:= self.depth]]

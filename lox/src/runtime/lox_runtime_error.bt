@@ -1,0 +1,25 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// LoxRuntimeError — a mistake a Lox program makes while it runs. Nothing in
+/// Lox can catch it, so it ends the program.
+///
+/// Exceptions have no fields, so the line travels as the exception's
+/// `reason`.
+///
+/// ## Examples
+/// ```beamtalk
+/// [LoxRuntimeError line: 7 message: "Operand must be a number."] on: LoxRuntimeError do: [:e | e report]
+/// // => "Operand must be a number.\n[line 7]"
+/// ```
+typed Error subclass: LoxRuntimeError
+
+  class line: line :: Integer message: message :: String -> Never =>
+    self signal: message reason: line
+
+  line -> Integer =>
+    line :: Integer := self reason
+    line
+
+  /// The message and the line, as the book's tree-walker writes them.
+  report -> String => "{self message}\n[line {self line}]"

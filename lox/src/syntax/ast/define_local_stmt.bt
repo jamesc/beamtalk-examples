@@ -1,0 +1,12 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// DefineLocalStmt — bind a new local variable for the rest of its block.
+sealed typed Value subclass: DefineLocalStmt
+  field: name :: Token
+  /// Whether the variable needs a cell.
+  field: storage :: Storage
+  /// True for a function or class, whose value may refer to itself: it is
+  /// evaluated with the variable already in the environment.
+  field: recursive :: Boolean
+  field: value :: Expr

@@ -1,0 +1,28 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// Token — a word, number, string or punctuation mark of Lox source.
+///
+/// ## Examples
+/// ```beamtalk
+/// (Scanner scan: "12 * x") first describe   // => "NUMBER 12 12.0"
+/// ```
+sealed typed Value subclass: Token
+  field: type :: TokenType
+  /// The source text of the token.
+  field: lexeme :: String
+  /// The value of a number or string token.
+  field: literal :: Float | String | Nil = nil
+  field: line :: Integer
+
+  /// The token as the book's scanner prints it: its type, its text and its
+  /// value.
+  ///
+  /// ## Examples
+  /// ```beamtalk
+  /// (Token type: #leftParen lexeme: "(" literal: nil line: 1) describe   // => "LEFT_PAREN ( null"
+  /// ```
+  describe -> String =>
+    type := self.type asString replaceAllRegex: "[A-Z]" with: "_&"
+    value := self.literal ifNil: ["null"] ifNotNil: [:v | v asString]
+    "{type uppercase} {self.lexeme} {value}"

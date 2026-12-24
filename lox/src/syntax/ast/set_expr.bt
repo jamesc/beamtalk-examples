@@ -1,0 +1,8 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// SetExpr — `object.name = value`.
+sealed typed Value subclass: SetExpr
+  field: object :: Expr
+  field: name :: Token
+  field: value :: Expr

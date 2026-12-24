@@ -1,0 +1,8 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// WhileStmt — `while (condition) body`. The parser also reads a `for` loop
+/// as one.
+sealed typed Value subclass: WhileStmt
+  field: condition :: Expr
+  field: body :: Stmt

@@ -1,0 +1,9 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// CallExpr — `callee(arguments)`.
+sealed typed Value subclass: CallExpr
+  field: callee :: Expr
+  /// The closing parenthesis, whose line a runtime error reports.
+  field: paren :: Token
+  field: arguments :: List(Expr)

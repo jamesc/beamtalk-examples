@@ -1,0 +1,305 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// Resolver — finds the variable each name means, and the mistakes a program
+/// can be known to make before it runs (chapter 11).
+///
+/// It answers a new syntax tree in which every local variable has become a
+/// position in the environment. The book's resolver counts the environments
+/// between a use and its declaration; here an environment is one list, so
+/// the position in it is all an interpreter needs.
+///
+/// What it knows about a place in the program is a `Scope`, passed down as
+/// an argument. What it learns about the program as a whole, the mistakes
+/// and which variables are assigned or used by an inner function, is the
+/// state of this actor. A block is resolved from its last statement back to
+/// a declaration, in this sense: the declaration's node is made once the
+/// rest of the block is done, when it is known how the variable is used.
+///
+/// ## Examples
+/// ```beamtalk
+/// tree := Parser parse: (Scanner scan: "return 1;")
+/// {_, problems} := Resolver resolve: tree
+/// problems first report   // => "[line 1] Error at 'return': Can't return from top-level code."
+/// ```
+typed Actor subclass: Resolver
+  /// The mistakes found, last first.
+  state: problems :: List(LoxError) = #()
+  /// How many local variables there have been.
+  state: declared :: Integer = 0
+  /// The ids of the variables that are assigned after they have a value.
+  state: assigned :: Set(Integer) = Set new
+  /// The ids of the variables that an inner function uses.
+  state: captured :: Set(Integer) = Set new
+
+  /// The resolved form of `program`, and the mistakes in it.
+  class resolve: program :: List(Stmt) -> Tuple(List(Stmt), List(LoxError)) =>
+    resolver := self spawn
+    [(resolver withTimeout: #infinity) program: program] ensure: [resolver stop]
+
+  program: program :: List(Stmt) -> Tuple(List(Stmt), List(LoxError)) =>
+    statements := self statements: program in: Scope new
+    {statements, self.problems reversed}
+
+  // === Statements ===
+
+  /// The statements of a block, or of the whole program. A declaration puts
+  /// its variable in the scope of those after it.
+  statements: statements :: List(Stmt) in: scope :: Scope -> List(Stmt) =>
+    statements match: [
+      #() -> #();
+      #(v :: VarStmt | rest) -> self variable: v then: rest in: scope;
+      #(f :: FunctionStmt | rest) -> self function: f then: rest in: scope;
+      #(c :: ClassStmt | rest) -> self class: c then: rest in: scope;
+      #(first | rest) ->
+        #((self statement: first in: scope) | (self statements: rest in: scope))
+    ]
+
+  variable: v :: VarStmt then: rest :: List(Stmt) in: scope :: Scope -> List(Stmt) =>
+    scope isGlobal ifTrue: [
+      value := self expression: v initializer in: scope
+      ^self defineGlobal: v name as: value then: rest in: scope
+    ]
+    local := self declare: v name in: scope
+    value := self expression: v initializer in: (scope withInitializing: v name lexeme)
+    self define: local named: v name as: value recursive: false then: rest in: scope
+
+  function: f :: FunctionStmt then: rest :: List(Stmt) in: scope :: Scope -> List(Stmt) =>
+    scope isGlobal ifTrue: [
+      value := self function: f kind: #function in: scope
+      ^self defineGlobal: f name as: value then: rest in: scope
+    ]
+    local := self declare: f name in: scope
+    value := self function: f kind: #function in: (scope with: local)
+    self noteRecursion: local
+    self define: local named: f name as: value recursive: true then: rest in: scope
+
+  class: c :: ClassStmt then: rest :: List(Stmt) in: scope :: Scope -> List(Stmt) =>
+    scope isGlobal ifTrue: [
+      value := self class: c in: scope
+      ^self defineGlobal: c name as: value then: rest in: scope
+    ]
+    local := self declare: c name in: scope
+    value := self class: c in: (scope with: local)
+    self noteRecursion: local
+    self define: local named: c name as: value recursive: true then: rest in: scope
+
+  defineGlobal: name :: Token
+      as: value :: Expr
+      then: rest :: List(Stmt)
+      in: scope :: Scope -> List(Stmt) =>
+    definition := DefineGlobalStmt name: name cell: (LoxCell global: name lexeme) value: value
+    #(definition | (self statements: rest in: scope))
+
+  define: local :: Local
+      named: name :: Token
+      as: value :: Expr
+      recursive: recursive :: Boolean
+      then: rest :: List(Stmt)
+      in: scope :: Scope -> List(Stmt) =>
+    remaining := self statements: rest in: (scope with: local)
+    storage := self storageOf: local
+    #((DefineLocalStmt name: name storage: storage recursive: recursive value: value) | remaining)
+
+  statement: statement :: Stmt in: scope :: Scope -> Stmt =>
+    statement match: [
+      s :: ExpressionStmt ->
+        ExpressionStmt expression: (self expression: s expression in: scope);
+      s :: PrintStmt -> PrintStmt expression: (self expression: s expression in: scope);
+      s :: BlockStmt -> BlockStmt statements: (self statements: s statements in: scope block);
+      s :: IfStmt -> self if: s in: scope;
+      s :: WhileStmt ->
+        WhileStmt
+          condition: (self expression: s condition in: scope)
+          body: (self statement: s body in: scope);
+      s :: ReturnStmt -> self return: s in: scope;
+      s :: Malformed -> self report: s;
+      other -> other
+    ]
+
+  if: s :: IfStmt in: scope :: Scope -> Stmt =>
+    condition := self expression: s condition in: scope
+    thenBranch := self statement: s thenBranch in: scope
+    elseBranch := s elseBranch ifNotNil: [:branch | self statement: branch in: scope]
+    IfStmt condition: condition thenBranch: thenBranch elseBranch: elseBranch
+
+  return: s :: ReturnStmt in: scope :: Scope -> Stmt =>
+    scope function isNil ifTrue: [self problem: "Can't return from top-level code." at: s keyword]
+    s value ifNil: [^s]
+    scope function =:= #initializer
+      ifTrue: [self problem: "Can't return a value from an initializer." at: s keyword]
+    value := s value ifNotNil: [:v | self expression: v in: scope]
+    ReturnStmt keyword: s keyword value: value
+
+  // === Functions and classes ===
+  function: f :: FunctionStmt kind: kind :: FunctionKind in: scope :: Scope -> FunctionExpr =>
+    f parameters size > 255
+      ifTrue: [
+        self problem: "Can't have more than 255 parameters." at: (f parameters drop: 255) first
+      ]
+    {inside, locals} := self parameters: f parameters in: (scope function: kind) locals: #()
+    body := self statements: f body in: inside
+    FunctionExpr
+      name: f name lexeme
+      kind: kind
+      parameters: (locals reversed collect: [:local | self storageOf: local])
+      body: body
+      line: f name line
+
+  /// `scope` with a variable for each parameter, and those variables, last
+  /// first.
+  parameters: names :: List(Token)
+      in: scope :: Scope
+      locals: locals :: List(Local) -> Tuple(Scope, List(Local)) =>
+    names match: [
+      #() -> {scope, locals};
+      #(name | rest) -> self parameter: name then: rest in: scope locals: locals
+    ]
+
+  parameter: name :: Token
+      then: rest :: List(Token)
+      in: scope :: Scope
+      locals: locals :: List(Local) -> Tuple(Scope, List(Local)) =>
+    local := self declare: name in: scope
+    self parameters: rest in: (scope with: local) locals: #(local | locals)
+
+  /// A class. Its methods see `super`, if it has a superclass, and `this` as
+  /// variables around their parameters.
+  class: c :: ClassStmt in: scope :: Scope -> ClassExpr =>
+    parent := c superclassName ifNotNil: [:name | self superclass: name of: c in: scope]
+    outer := parent isNil
+      ifTrue: [scope block withInClass: #class]
+      ifFalse: [(self with: "super" in: scope block) withInClass: #subclass]
+    methods := c methods collect: [:m | self method: m in: outer]
+    ClassExpr name: c name lexeme parent: parent methods: methods
+
+  superclass: name :: Token of: c :: ClassStmt in: scope :: Scope -> Tuple(Expr, Token) =>
+    name lexeme =:= c name lexeme
+      ifTrue: [self problem: "A class can't inherit from itself." at: name]
+    {self expression: (VariableExpr name: name) in: scope, name}
+
+  method: m :: FunctionStmt in: scope :: Scope -> FunctionExpr =>
+    kind := m name lexeme =:= "init" ifTrue: [#initializer] ifFalse: [#method]
+    self function: m kind: kind in: (self with: "this" in: scope)
+
+  // === Expressions ===
+  expression: expression :: Expr in: scope :: Scope -> Expr =>
+    expression match: [
+      e :: LiteralExpr -> e;
+      e :: GroupingExpr -> self expression: e expression in: scope;
+      e :: UnaryExpr ->
+        UnaryExpr operator: e operator right: (self expression: e right in: scope);
+      e :: BinaryExpr ->
+        BinaryExpr
+          left: (self expression: e left in: scope)
+          operator: e operator
+          right: (self expression: e right in: scope);
+      e :: LogicalExpr ->
+        LogicalExpr
+          left: (self expression: e left in: scope)
+          operator: e operator
+          right: (self expression: e right in: scope);
+      e :: VariableExpr -> self use: e name in: scope;
+      e :: AssignExpr -> self assign: e in: scope;
+      e :: CallExpr ->
+        CallExpr
+          callee: (self expression: e callee in: scope)
+          paren: e paren
+          arguments: (e arguments collect: [:a | self expression: a in: scope]);
+      e :: GetExpr -> GetExpr object: (self expression: e object in: scope) name: e name;
+      e :: SetExpr ->
+        SetExpr
+          object: (self expression: e object in: scope)
+          name: e name
+          value: (self expression: e value in: scope);
+      e :: ThisExpr -> self this: e in: scope;
+      e :: SuperExpr -> self super: e in: scope;
+      e :: Malformed -> self report: e;
+      other -> other
+    ]
+
+  use: name :: Token in: scope :: Scope -> Expr =>
+    scope initializing =:= name lexeme
+      ifTrue: [self problem: "Can't read local variable in its own initializer." at: name]
+    index := scope indexOf: name lexeme
+    index isNil ifTrue: [^GlobalExpr name: name cell: (LoxCell global: name lexeme)]
+    self noteUse: index in: scope
+    LocalExpr name: name index: index
+
+  assign: e :: AssignExpr in: scope :: Scope -> Expr =>
+    value := self expression: e value in: scope
+    index := scope indexOf: e name lexeme
+    index isNil ifTrue: [
+      ^SetGlobalExpr name: e name cell: (LoxCell global: e name lexeme) value: value
+    ]
+    local := self noteUse: index in: scope
+    self.assigned := self.assigned add: local id
+    SetLocalExpr name: e name index: index value: value
+
+  this: e :: ThisExpr in: scope :: Scope -> Expr =>
+    scope inClass isNil ifTrue: [
+      self problem: "Can't use 'this' outside of a class." at: e keyword
+      ^e
+    ]
+    self use: e keyword in: scope
+
+  super: e :: SuperExpr in: scope :: Scope -> Expr =>
+    scope inClass =:= #subclass ifFalse: [
+      self
+        problem: (scope inClass isNil
+          ifTrue: ["Can't use 'super' outside of a class."]
+          ifFalse: ["Can't use 'super' in a class with no superclass."])
+        at: e keyword
+      ^e
+    ]
+    this := Token type: #this lexeme: "this" literal: nil line: e keyword line
+    SuperMethodExpr
+      superclass: (self use: e keyword in: scope)
+      receiver: (self use: this in: scope)
+      method: e method
+
+  // === What is learned ===
+
+  /// A new variable for `name`, which must not be in this block yet.
+  declare: name :: Token in: scope :: Scope -> Local =>
+    (scope declares: name lexeme)
+      ifTrue: [self problem: "Already a variable with this name in this scope." at: name]
+    self newLocal: name lexeme in: scope
+
+  /// `scope` with a variable the program does not declare itself.
+  with: name :: String in: scope :: Scope -> Scope =>
+    scope with: (self newLocal: name in: scope)
+
+  newLocal: name :: String in: scope :: Scope -> Local =>
+    self.declared := self.declared + 1
+    Local
+      name: name
+      id: self.declared
+      depth: scope depth
+      functionDepth: scope functionDepth
+
+  /// Note that the variable at `index` is used here. Answers the variable.
+  noteUse: index :: Integer in: scope :: Scope -> Local =>
+    local := scope locals at: index + 1
+    local functionDepth < scope functionDepth
+      ifTrue: [self.captured := self.captured add: local id]
+    local
+
+  /// A function or class that uses its own name does so through a variable
+  /// that has no value yet when it is made, which is as good as assigning
+  /// it later.
+  noteRecursion: local :: Local -> Nil =>
+    (self.captured includes: local id) ifTrue: [self.assigned := self.assigned add: local id]
+    nil
+
+  storageOf: local :: Local -> Storage =>
+    (self.assigned includes: local id) ifFalse: [^#fixed]
+    (self.captured includes: local id) ifTrue: [#shared] ifFalse: [#assigned]
+
+  report: malformed :: Malformed -> Malformed =>
+    self.problems := #(malformed problem | self.problems)
+    malformed
+
+  problem: message :: String at: token :: Token -> Nil =>
+    self.problems := #((LoxError at: token message: message) | self.problems)
+    nil

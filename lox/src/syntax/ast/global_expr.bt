@@ -1,0 +1,7 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// GlobalExpr — a global variable, resolved to the cell that holds it.
+sealed typed Value subclass: GlobalExpr
+  field: name :: Token
+  field: cell :: LoxCell(LoxValue)

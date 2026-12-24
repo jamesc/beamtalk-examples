@@ -1,0 +1,339 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// Interpreter — runs a resolved syntax tree by walking it (chapters 7 to
+/// 13, the book's "jlox").
+///
+/// `evaluate:in:` answers the value of an expression, and `execute:in:` runs
+/// a statement and answers how it ended. Both are one `match:` over the kind
+/// of node. The environment is an immutable list, so it is an argument, never
+/// restored: a block that ends just stops using its longer list.
+///
+/// ## Examples
+/// ```beamtalk
+/// tree := Parser parseExpression: (Scanner scan: "1 + 2 * 3")
+/// (Interpreter printing: [:_line | nil]) evaluate: tree in: #()   // => 7.0
+/// ```
+sealed typed Value subclass: Interpreter
+  /// Takes each line the program prints.
+  field: print :: Block(String, Object)
+
+  class printing: print :: Block(String, Object) -> Interpreter => Interpreter print: print
+
+  /// Run a whole program. A mistake in it raises a `LoxRuntimeError`.
+  run: program :: List(Stmt) -> Completion => self executeAll: program in: #()
+
+  // === Statements ===
+
+  /// Run statements in turn, up to a `return`. A declaration adds its
+  /// variable to the environment of the statements after it.
+  executeAll: statements :: List(Stmt) in: environment :: Environment -> Completion =>
+    statements match: [
+      #() -> #done;
+      #(d :: DefineLocalStmt | rest) ->
+        self executeAll: rest in: (self define: d in: environment);
+      #(statement | rest) -> (self execute: statement in: environment) match: [
+        #done -> self executeAll: rest in: environment;
+        returned -> returned
+      ]
+    ]
+
+  execute: statement :: Stmt in: environment :: Environment -> Completion =>
+    statement match: [
+      s :: ExpressionStmt -> self discard: (self evaluate: s expression in: environment);
+      s :: ReturnStmt -> self return: s in: environment;
+      s :: IfStmt -> self if: s in: environment;
+      s :: BlockStmt -> self executeAll: s statements in: environment;
+      s :: WhileStmt -> self while: s in: environment;
+      s :: PrintStmt -> self print: s in: environment;
+      s :: DefineGlobalStmt ->
+        self discard: (s cell put: (self evaluate: s value in: environment));
+      other -> self error: "The interpreter cannot run a {other class}"
+    ]
+
+  discard: _value :: Object -> Completion => #done
+
+  return: s :: ReturnStmt in: environment :: Environment -> Completion =>
+    Returned value: (s value ifNil: [nil] ifNotNil: [:v | self evaluate: v in: environment])
+
+  if: s :: IfStmt in: environment :: Environment -> Completion =>
+    (Operators isTrue: (self evaluate: s condition in: environment))
+      ifTrue: [^self execute: s thenBranch in: environment]
+    s elseBranch ifNil: [#done] ifNotNil: [:branch | self execute: branch in: environment]
+
+  while: s :: WhileStmt in: environment :: Environment -> Completion =>
+    (Operators isTrue: (self evaluate: s condition in: environment)) ifFalse: [^#done]
+    (self execute: s body in: environment) match: [
+      #done -> self while: s in: environment;
+      returned -> returned
+    ]
+
+  print: s :: PrintStmt in: environment :: Environment -> Completion =>
+    self.print value: (Operators display: (self evaluate: s expression in: environment))
+    #done
+
+  /// The environment with the variable `d` defines.
+  define: d :: DefineLocalStmt in: environment :: Environment -> Environment =>
+    d recursive ifFalse: [
+      ^#((self store: (self evaluate: d value in: environment) as: d storage) | environment)
+    ]
+    // Nothing reads the variable of a #fixed function from inside it.
+    d storage =:= #fixed ifTrue: [
+      ^#((self evaluate: d value in: #(nil | environment)) | environment)
+    ]
+    cell :: LoxCell(LoxValue) := LoxCell holding: nil
+    inside := #(cell | environment)
+    cell put: (self evaluate: d value in: inside)
+    inside
+
+  /// `value` as the environment holds it: in a cell, if something assigns
+  /// the variable.
+  store: value :: LoxValue as: storage :: Storage -> LoxValue | LoxCell(LoxValue) =>
+    storage =:= #fixed ifTrue: [value] ifFalse: [LoxCell holding: value]
+
+  // === Expressions ===
+  evaluate: expression :: Expr in: environment :: Environment -> LoxValue =>
+    expression match: [
+      e :: LocalExpr -> self local: e index in: environment;
+      e :: LiteralExpr -> e value;
+      e :: BinaryExpr ->
+        self
+          apply: e operator
+          to: (self evaluate: e left in: environment)
+          and: (self evaluate: e right in: environment);
+      e :: CallExpr -> self call: e in: environment;
+      e :: GlobalExpr -> e cell getOr: [self undefined: e name];
+      e :: GetExpr -> self get: e in: environment;
+      e :: SetLocalExpr -> self setLocal: e in: environment;
+      e :: SetExpr -> self set: e in: environment;
+      e :: LogicalExpr -> self logical: e in: environment;
+      e :: UnaryExpr -> self unary: e in: environment;
+      e :: SetGlobalExpr -> self setGlobal: e in: environment;
+      e :: FunctionExpr -> LoxFunction of: e in: environment;
+      e :: SuperMethodExpr -> self superMethod: e in: environment;
+      e :: ClassExpr -> self makeClass: e in: environment;
+      e :: GroupingExpr -> self evaluate: e expression in: environment;
+      other -> self error: "The interpreter cannot evaluate a {other class}"
+    ]
+
+  // === Variables ===
+  local: index :: Integer in: environment :: Environment -> LoxValue =>
+    (self at: index in: environment) match: [
+      cell :: LoxCell -> cell get;
+      value -> value
+    ]
+
+  at: index :: Integer in: environment :: Environment -> LoxValue | LoxCell(LoxValue) =>
+    index =:= 0
+      ifTrue: [environment first]
+      ifFalse: [self at: index - 1 in: environment rest]
+
+  setLocal: e :: SetLocalExpr in: environment :: Environment -> LoxValue =>
+    value := self evaluate: e value in: environment
+    (self at: e index in: environment) match: [
+      cell :: LoxCell -> cell put: value;
+      _ -> self error: "The variable '{e name lexeme}' has no cell"
+    ]
+
+  setGlobal: e :: SetGlobalExpr in: environment :: Environment -> LoxValue =>
+    value := self evaluate: e value in: environment
+    e cell getOr: [^self undefined: e name]
+    e cell put: value
+
+  undefined: name :: Token -> Never =>
+    LoxRuntimeError line: name line message: "Undefined variable '{name lexeme}'."
+
+  // === Operators ===
+  apply: operator :: Token to: left :: LoxValue and: right :: LoxValue -> LoxValue =>
+    line := operator line
+    operator type match: [
+      #plus -> Operators add: left to: right line: line;
+      #minus -> Operators subtract: right from: left line: line;
+      #star -> Operators multiply: left by: right line: line;
+      #slash -> Operators divide: left by: right line: line;
+      #less -> Operators is: left lessThan: right line: line;
+      #lessEqual -> Operators is: left atMost: right line: line;
+      #greater -> Operators is: right lessThan: left line: line;
+      #greaterEqual -> Operators is: right atMost: left line: line;
+      #equalEqual -> Operators is: left equalTo: right;
+      #bangEqual -> (Operators is: left equalTo: right) not;
+      other -> self error: "{other} is not an operator"
+    ]
+
+  unary: e :: UnaryExpr in: environment :: Environment -> LoxValue =>
+    right := self evaluate: e right in: environment
+    e operator type =:= #bang
+      ifTrue: [(Operators isTrue: right) not]
+      ifFalse: [Operators negate: right line: e operator line]
+
+  /// The value of the operand that decides, which need not be a boolean.
+  logical: e :: LogicalExpr in: environment :: Environment -> LoxValue =>
+    left := self evaluate: e left in: environment
+    (Operators isTrue: left) =:= (e operator type =:= #or)
+      ifTrue: [left]
+      ifFalse: [self evaluate: e right in: environment]
+
+  // === Calls ===
+
+  /// A method called where it is taken from its instance, as in
+  /// `object.method()`, does not need a `LoxBoundMethod`.
+  call: e :: CallExpr in: environment :: Environment -> LoxValue =>
+    e callee match: [
+      property :: GetExpr -> self send: property arguments: e in: environment;
+      callee -> self
+        call: (self evaluate: callee in: environment)
+        arguments: e
+        in: environment
+    ]
+
+  send: property :: GetExpr arguments: e :: CallExpr in: environment :: Environment -> LoxValue =>
+    receiver := self instance: (self evaluate: property object in: environment) of: property
+    name := property name
+    receiver contents
+      at: name lexeme
+      ifPresent: [:value | self call: value arguments: e in: environment]
+      ifAbsent: [
+        method := self method: name of: receiver loxClass
+        self invoke: method on: receiver arguments: e in: environment
+      ]
+
+  call: callee :: LoxValue arguments: e :: CallExpr in: environment :: Environment -> LoxValue =>
+    callee match: [
+      f :: LoxFunction ->
+        self run: f with: e arguments onto: f environment in: environment at: e paren;
+      c :: LoxClass -> self instantiate: c arguments: e in: environment;
+      m :: LoxBoundMethod -> self invoke: m method on: m receiver arguments: e in: environment;
+      n :: LoxNative -> self native: n arguments: e in: environment;
+      _ -> self notCallable: e in: environment
+    ]
+
+  notCallable: e :: CallExpr in: environment :: Environment -> Never =>
+    self push: e arguments onto: #() in: environment
+    LoxRuntimeError line: e paren line message: "Can only call functions and classes."
+
+  invoke: method :: LoxFunction
+      on: receiver :: LoxInstance
+      arguments: e :: CallExpr
+      in: environment :: Environment -> LoxValue =>
+    self
+      run: method
+      with: e arguments
+      onto: #(receiver | method environment)
+      in: environment
+      at: e paren
+
+  instantiate: c :: LoxClass arguments: e :: CallExpr in: environment :: Environment -> LoxValue =>
+    instance := LoxInstance of: c
+    (c methodAt: "init")
+      ifNil: [
+        self check: e arguments size against: 0 at: e paren
+        instance
+      ]
+      ifNotNil: [:init | self invoke: init on: instance arguments: e in: environment]
+
+  native: n :: LoxNative arguments: e :: CallExpr in: environment :: Environment -> LoxValue =>
+    arguments := self push: e arguments onto: #() in: environment
+    self check: arguments size against: n arity at: e paren
+    n block value: arguments reversed
+
+  /// Call `f`. Its arguments, evaluated in `environment`, go on top of
+  /// `outer`, what it sees around its parameters. That makes the environment
+  /// of its body.
+  run: f :: LoxFunction
+      with: arguments :: List(Expr)
+      onto: outer :: Environment
+      in: environment :: Environment
+      at: paren :: Token -> LoxValue =>
+    frame := self push: arguments onto: outer in: environment
+    code := f code
+    self check: arguments size against: code arity at: paren
+    inside := code hasCells
+      ifTrue: [self cells: code parameters reversed in: frame]
+      ifFalse: [frame]
+    completion := self executeAll: code body in: inside
+    // An initializer answers its instance, also when it returns early.
+    code kind =:= #initializer ifTrue: [^self local: 0 in: outer]
+    completion match: [
+      returned :: Returned -> returned value;
+      _ -> nil
+    ]
+
+  /// `outer` with the values of `arguments` on it, the last one innermost.
+  push: arguments :: List(Expr)
+      onto: outer :: Environment
+      in: environment :: Environment -> Environment =>
+    arguments match: [
+      #() -> outer;
+      #(argument | rest) ->
+        self
+          push: rest
+          onto: #((self evaluate: argument in: environment) | outer)
+          in: environment
+    ]
+
+  /// `frame` with a cell for each parameter that is assigned. `storages` is
+  /// what each needs, innermost first.
+  cells: storages :: List(Storage) in: frame :: Environment -> Environment =>
+    storages match: [
+      #() -> frame;
+      #(storage | rest) ->
+        #((self store: (self local: 0 in: frame) as: storage) | (self cells: rest in: frame rest))
+    ]
+
+  check: count :: Integer against: arity :: Integer at: paren :: Token -> Boolean =>
+    count =:= arity
+      ifFalse: [
+        LoxRuntimeError
+          line: paren line
+          message: "Expected {arity} arguments but got {count}."
+      ]
+    true
+
+  // === Classes and instances ===
+  makeClass: e :: ClassExpr in: environment :: Environment -> LoxClass =>
+    parent := e parent ifNotNil: [:named | self superclass: named in: environment]
+    inherited := parent ifNil: [#{}] ifNotNil: [:p | p methods]
+    outer := parent ifNil: [environment] ifNotNil: [:p | #(p | environment)]
+    methods := e methods
+      inject: inherited
+      into: [:all :m | all at: m name put: (LoxFunction of: m in: outer)]
+    LoxClass name: e name methods: methods identity: Reference new
+
+  superclass: named :: Tuple(Expr, Token) in: environment :: Environment -> LoxClass =>
+    {expression, name} := named
+    (self evaluate: expression in: environment) match: [
+      parent :: LoxClass -> parent;
+      _ -> LoxRuntimeError line: name line message: "Superclass must be a class."
+    ]
+
+  get: e :: GetExpr in: environment :: Environment -> LoxValue =>
+    receiver := self instance: (self evaluate: e object in: environment) of: e
+    receiver contents
+      at: e name lexeme
+      ifAbsent: [
+        LoxBoundMethod of: (self method: e name of: receiver loxClass) on: receiver
+      ]
+
+  instance: value :: LoxValue of: e :: GetExpr -> LoxInstance =>
+    value match: [
+      instance :: LoxInstance -> instance;
+      _ -> LoxRuntimeError line: e name line message: "Only instances have properties."
+    ]
+
+  set: e :: SetExpr in: environment :: Environment -> LoxValue =>
+    (self evaluate: e object in: environment) match: [
+      instance :: LoxInstance ->
+        instance at: e name lexeme put: (self evaluate: e value in: environment);
+      _ -> LoxRuntimeError line: e name line message: "Only instances have fields."
+    ]
+
+  method: name :: Token of: loxClass :: LoxClass -> LoxFunction =>
+    (loxClass methodAt: name lexeme)
+      ifNil: [LoxRuntimeError line: name line message: "Undefined property '{name lexeme}'."]
+
+  superMethod: e :: SuperMethodExpr in: environment :: Environment -> LoxValue =>
+    {self evaluate: e superclass in: environment, self evaluate: e receiver in: environment} match: [
+      {parent :: LoxClass, receiver :: LoxInstance} ->
+        LoxBoundMethod of: (self method: e method of: parent) on: receiver;
+      _ -> self error: "The variables around a method are not a class and an instance"
+    ]

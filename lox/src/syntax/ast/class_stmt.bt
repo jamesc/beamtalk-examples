@@ -1,0 +1,9 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// ClassStmt — a class declaration. The resolver replaces it with a
+/// `ClassExpr` and a statement that defines its name.
+sealed typed Value subclass: ClassStmt
+  field: name :: Token
+  field: superclassName :: Token | Nil
+  field: methods :: List(FunctionStmt)

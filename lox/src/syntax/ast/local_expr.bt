@@ -1,0 +1,8 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// LocalExpr — a local variable, resolved to where it is in the environment.
+sealed typed Value subclass: LocalExpr
+  field: name :: Token
+  /// How many variables were bound after it: 0 is the innermost.
+  field: index :: Integer

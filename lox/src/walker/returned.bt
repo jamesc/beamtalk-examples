@@ -1,0 +1,7 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// Returned — the outcome of a `return` statement, on its way out of the
+/// statements around it.
+sealed typed Value subclass: Returned
+  field: value :: LoxValue

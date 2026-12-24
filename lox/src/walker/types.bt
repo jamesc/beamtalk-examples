@@ -1,0 +1,6 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// How a statement ended: it ran to its end, or a `return` in it ends the
+/// function with a value.
+type Completion = #done | Returned
