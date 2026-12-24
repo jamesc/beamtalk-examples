@@ -1,0 +1,125 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// StepTimes — how long the steps take that the two interpreters are made of,
+/// in nanoseconds and without the loop around them.
+sealed typed Object subclass: StepTimes
+
+  /// Print what `block` takes over `base`, the time of an empty one, and
+  /// answer its whole time.
+  class time: name :: String base: base :: Number do: block :: Block(Object) -> Number =>
+    n := 2000000
+    t := Time nowUs
+    1 to: n do: [:_i | block value]
+    ns := (Time nowUs - t) * 1000 / n
+    Console printLine: "{(ns - base) rounded} ns  {name}"
+    ns
+
+  class plain: a :: Float with: b :: Float -> Float => a + b
+
+  class guarded: a :: Float with: b :: Float -> Float =>
+    [a + b] on: Error do: [:_e | 0.0]
+
+  class main: _args :: List(String) -> Nil =>
+    chunk := Chunk name: "f" arity: 1 code: <<1>> constants: {1.0, 2.0}
+    frame := Frame script: chunk
+    closure := LoxClosure of: chunk capturing: #()
+    cell := LoxCell global: "x"
+    cell put: closure
+    vm := VirtualMachine printing: [:_l | nil]
+    walker := Interpreter printing: [:_l | nil]
+    paren := Token type: #plus lexeme: "+" literal: nil line: 1
+    local := LocalExpr name: paren index: 0
+    code := FunctionExpr name: paren kind: #function parameters: #(#fixed) body: #()
+    f := LoxFunction of: code in: #()
+    stack := #(1.0, 2.0, 3.0)
+    empty := self time: "empty" base: 0 do: [nil]
+    self
+      time: "class method a + b"
+      base: empty
+      do: [self plain: 1.0 with: 2.0]
+    self
+      time: "class method [a + b] on: Error do:"
+      base: empty
+      do: [self guarded: 1.0 with: 2.0]
+    self
+      time: "Operators isTrue:"
+      base: empty
+      do: [Operators isTrue: true]
+    self
+      time: "Operators is:lessThan:line:"
+      base: empty
+      do: [Operators is: 1.0 lessThan: 2.0 line: 1]
+    self
+      time: "Operators add:to:line:"
+      base: empty
+      do: [Operators add: 1.0 to: 2.0 line: 1]
+    self
+      time: "Operators subtract:from:line:"
+      base: empty
+      do: [Operators subtract: 1.0 from: 2.0 line: 1]
+    self
+      time: "cell getOr:"
+      base: empty
+      do: [cell getOr: [nil]]
+    self
+      time: "cell get"
+      base: empty
+      do: [cell get]
+    self
+      time: "frame constant: 0"
+      base: empty
+      do: [frame constant: 0]
+    self
+      time: "frame calling:"
+      base: empty
+      do: [frame calling: closure]
+    self
+      time: "vm at: 1 in:"
+      base: empty
+      do: [vm at: 1 in: stack]
+    self
+      time: "vm drop: 2 from:"
+      base: empty
+      do: [vm drop: 2 from: stack]
+    self
+      time: "vm perform: $k"
+      base: empty
+      do: [vm perform: $k a: 0 b: 0 on: stack in: frame]
+    self
+      time: "vm perform: $+"
+      base: empty
+      do: [vm perform: $+ a: 0 b: 0 on: stack in: frame]
+    self
+      time: "walker evaluate: local"
+      base: empty
+      do: [walker evaluate: local in: stack]
+    self
+      time: "walker apply:to:and:"
+      base: empty
+      do: [walker apply: paren to: 1.0 and: 2.0]
+    self
+      time: "walker deeperAt:"
+      base: empty
+      do: [walker deeperAt: paren]
+    self
+      time: "walker run: empty function"
+      base: empty
+      do: [walker run: f with: #(local) onto: #() in: stack at: paren]
+    self
+      time: "code hasCells"
+      base: empty
+      do: [code hasCells]
+    self
+      time: "code arity"
+      base: empty
+      do: [code arity]
+    self
+      time: "stack size"
+      base: empty
+      do: [stack size]
+    self
+      time: "Returned value:"
+      base: empty
+      do: [Returned value: 1.0]
+    nil

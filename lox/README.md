@@ -209,67 +209,117 @@ program that makes instances for hours would grow without bound.
 
 ## Benchmarks
 
-The book's benchmarks ([`upstream/test/benchmark/`](upstream/test/benchmark/)),
-in seconds as the programs measure them themselves, or until stopped, on a
-virtual machine with 4 cores (Erlang/OTP 28). Both interpreters ran a program
-at the same time. The first five are the middle one of three runs, the others
-a single run. They are not part of `beamtalk test`.
+Seven of the book's benchmarks
+([`upstream/test/benchmark/`](upstream/test/benchmark/)), on the two
+interpreters here and the two of the book, in seconds as the programs measure
+them themselves:
 
-| Benchmark | Tree-walker | Virtual machine | Times faster |
+| Benchmark | Tree-walker | The book's, in Java | Virtual machine | The book's, in C |
+|---|---:|---:|---:|---:|
+| `fib`: `fib(35)`, 30 million calls | 61 | 4.1 | 47 | 0.89 |
+| `binary_trees` | 138 | 8.0 | 104 | 3.0 |
+| `zoo` | 25 | 4.9 | 22 | 0.31 |
+| `method_call` | 15 | 2.0 | 11 | 0.18 |
+| `invocation` | 21 | 1.7 | 23 | 0.26 |
+| `properties` | 42 | 4.9 | 38 | 0.42 |
+| `instantiation` | 59 | 1.7 | 61 | 0.49 |
+
+Each is the middle one of three runs. One program ran at a time, on a virtual
+machine with 4 cores: Beamtalk's edge build 30186c0 on Erlang/OTP 28 with
+`--optimize`, which `./run` always uses, OpenJDK 21, and gcc 13 with `-O3`. The
+book's programs are from the commit in
+[`upstream/README.md`](upstream/README.md). A run can take a third longer than
+another, so small differences mean nothing. The benchmarks are not part of
+`beamtalk test`.
+
+**Against the book.** The tree-walker takes 5 to 35 times as long as the one in
+Java, and the virtual machine 35 to 124 times as long as the one in C. The C
+program is machine code that writes a flat array in place. Here an interpreter
+runs on the BEAM, which is a virtual machine itself, and its data cannot
+change: each push makes a new list cell, and setting a local variable copies
+the list down to it. The next section tells how much of the gap that is.
+
+**Against each other.** In the book the bytecode is far ahead of the tree. Here
+it is about 1.3 times as fast in `method_call`, `binary_trees` and `fib`, and
+level or nearly so where a program mostly looks up methods, reads fields and makes
+instances, for which the two share the code. A step through the tree is a
+`match:` on the class of a node, and that is about as cheap for the BEAM as
+decoding an instruction.
+
+`string_equality` runs on the tree-walker only: it has more than 256 constants
+in one function. The virtual machine could use a constant twice, but one of the
+book's tests, `limit/no_reuse_constants.lox`, says that it must not. The book's
+C program refuses the benchmark too.
+
+### The same design in Erlang
+
+How much of the gap is the BEAM's and the design's, and how much is Beamtalk's?
+[`comparison/lox_fib.erl`](comparison/lox_fib.erl) has what both interpreters
+need for `fib(35)`, in plain Erlang and with the same design: maps for the
+objects, the process dictionary for the variables that change, the same checks
+and the same bytecode. In seconds, on the same machine:
+
+| `fib(35)` | Beamtalk | Erlang | The book's |
 |---|---:|---:|---:|
-| `zoo_batch`: batches of 60,000 calls in 10 s | 26 batches | 58 batches | 2.2 |
-| `method_call` | 32 | 17 | 1.9 |
-| `zoo` | 61 | 36 | 1.7 |
-| `properties` | 82 | 57 | 1.4 |
-| `invocation` | 46 | 37 | 1.2 |
-| `fib`: `fib(35)`, 30 million calls | 104 | 46 | 2.3 |
-| `binary_trees` | 204 | 97 | 2.1 |
-| `instantiation` | 96 | 75 | 1.3 |
-| `trees` | over 300 | 249 | |
-| `equality` | over 300 | 111 | |
-| `string_equality` | 116 | does not compile | |
+| Tree-walker | 61 | 9.1 | 4.1 (Java) |
+| Virtual machine | 47 | 9.6 | 0.89 (C) |
+| No interpreter | | 0.29 | |
 
-The seconds say little about another day: the same program took up to half as
-long again in another round. How much faster the virtual machine is changed
-less, by up to a third over all the runs we made.
+The Erlang times are the middle ones of eight runs, of which most were within
+10%, and one took almost twice as long. So for `fib`
 
-`string_equality` has more than 256 constants in one function. The virtual
-machine could use a constant twice, but one of the book's tests,
-`limit/no_reuse_constants.lox`, says that it must not.
+- the BEAM and the design cost a factor of 2 against Java and 11 against C,
+- and Beamtalk another 5 to 7.
 
-The benchmarks were written for an interpreter in C, and show it here: a call
-of `fib` takes the tree-walker about 3.5 µs and the virtual machine 1.5. The
-virtual machine gains the most where a program computes and calls, and the
-least in `invocation`, `instantiation` and `properties`, which mostly look up
-methods, make instances and read fields: the two share the code for that. Of
-the tree-walker's time a good part is not Lox's but goes to the `match:` that
-finds the kind of a node, see below.
+That last factor has no single cause that we found: it is spread over many
+small steps, like the 80 ns to read a variable from its `LoxCell`, or the 30 ns
+that `on: Error do:` adds to an addition. `StepTimes` measures them.
+
+Two things to keep in mind: the Erlang is one module, which its compiler can
+optimize as a whole, where Beamtalk has a class for each kind of thing. And it
+runs nothing but `fib`, so this holds for calls, arithmetic and comparisons
+only.
+
+The comparison is not part of the package, its tests or CI. To run it, with
+nothing else on the machine:
+
+```bash
+./run --walker upstream/test/benchmark/fib.lox
+./run upstream/test/benchmark/fib.lox
+beamtalk -C comparison run --optimize StepTimes main:
+cd comparison && erlc lox_fib.erl && erl -noshell -s lox_fib main -s init stop
+```
 
 ## Issues found
 
-Writing this found these in Beamtalk, reported while version 0.10.0 was made:
+Writing this found these in Beamtalk, reported while version 0.10.0 was made.
+Fixed for 0.10.0, all of them in the edge build 30186c0:
 
-- **Compile time explodes with a recursive type in a message to an actor**
-  (BT-7101).
-  Passing the syntax tree to `Resolver`, one send, takes 20 of the 21 seconds
-  the tree-walker needed to build. With 6 classes in the union it is 9 s, with 8
-  more than 50 s.
-- **A `match:` over sealed classes is slow** (BT-7097): 80 to 100 ns for each arm that
-  does not match, where a tag comparison takes a few. The interpreter's two
-  central methods are such matches. Counting the arms `fib` goes through, that
-  is some 40% of its time.
-- **An early return can cost a throw** (BT-7107). `(self test: x) ifTrue: [^self other: x]`
-  is compiled to an exception, which is slower the deeper the stack is, and
-  makes the send no tail call. It made the scanner and the parser quadratic
-  until they did without it.
+- **Compile time exploded with a recursive type in a message to an actor**
+  (BT-7101). Passing the syntax tree to `Resolver`, one send, took most of the
+  time of a build: a clean one went from about 40 seconds to 5.
+- **A `match:` over sealed classes was slow** (BT-7097): 80 to 100 ns for each
+  arm that does not match. The tree-walker's two central methods are such
+  matches, and the fix alone made it 1.4 to 2 times as fast: `fib` went from
+  111 seconds to 65, in one run each of the edge builds 88071b4 and d68d868.
+- **An early return could cost a throw** (BT-7107).
+  `(self test: x) ifTrue: [^self other: x]` was compiled to an exception, which
+  is slower the deeper the stack is, and made the send no tail call. That made
+  the parser quadratic. For 8000 times
+  `var a = b + c; { var s = 1; print s; }` it took 1.8 seconds with the edge
+  build 0883bec, and takes 0.05 with 30186c0, on the machine of the benchmarks.
+- **A class that does not conform to a protocol was not reported** (BT-7111)
+  where the package's own protocol is asked for, as `LoxEngine` is.
+- **`0.0 negated` answered `0.0`**, not `-0.0` (BT-7102).
+- **`"123" asFloat` raised "invalid argument"** without a word about the
+  decimal point it wanted (BT-7102). It answers `123.0` now.
+- **A union as a block parameter's type without parentheses gave some 20
+  errors**, none of which said that it needs them (BT-7098). Now one does.
+
+Open when this was written:
+
 - **Binary patterns are tried one after the other** (BT-7110), 11 ns each. The
   scanner is written that way, and the virtual machine avoids it.
-- **A class that does not conform to a protocol is not reported** (BT-7111)
-  where the package's own protocol is asked for, as `LoxEngine` is.
 - **One-line methods of the standard library on Erlang functions cost 60 ns
-  extra** (BT-4986), `ProcessDictionary at:` for one, which is every assigned variable.
-- **`0.0 negated` answers `0.0`**, not `-0.0` (BT-7102).
-- **`"123" asFloat` raises "invalid argument"** without a word about the
-  decimal point it wants (BT-7102).
-- **A union as a block parameter's type needs parentheses**, and without them
-  the compiler reports some 20 errors, none of which says so (BT-7098).
+  extra** (BT-4986), `ProcessDictionary at:` for one, which is every assigned
+  variable.

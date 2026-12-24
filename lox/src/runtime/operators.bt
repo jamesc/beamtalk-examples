@@ -69,8 +69,7 @@ sealed typed Object subclass: Operators
 
   class negate: value :: LoxValue line: line :: Integer -> LoxNumber =>
     value match: [
-      // `a negated` answers 0.0 for 0.0, not -0.0; use it once it does (BT-7102).
-      a :: Float -> a * -1.0;
+      a :: Float -> a negated;
       a :: Symbol -> FloatLimits negate: a;
       _ -> LoxRuntimeError line: line message: "Operand must be a number."
     ]

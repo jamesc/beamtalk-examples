@@ -63,10 +63,8 @@ sealed typed Value subclass: Interpreter
 
   if: s :: IfStmt in: environment :: Environment -> Completion =>
     (Operators isTrue: (self evaluate: s condition in: environment))
-      ifTrue: [self execute: s thenBranch in: environment]
-      ifFalse: [
-        s elseBranch ifNil: [#done] ifNotNil: [:branch | self execute: branch in: environment]
-      ]
+      ifTrue: [^self execute: s thenBranch in: environment]
+    s elseBranch ifNil: [#done] ifNotNil: [:branch | self execute: branch in: environment]
 
   while: s :: WhileStmt in: environment :: Environment -> Completion =>
     (Operators isTrue: (self evaluate: s condition in: environment)) ifFalse: [^#done]
@@ -81,23 +79,18 @@ sealed typed Value subclass: Interpreter
 
   /// The environment with the variable `d` defines.
   define: d :: DefineLocalStmt in: environment :: Environment -> Environment =>
-    d recursive
-      ifTrue: [self defineRecursive: d in: environment]
-      ifFalse: [
-        #((self store: (self evaluate: d value in: environment) as: d storage) | environment)
-      ]
+    d recursive ifTrue: [^self defineRecursive: d in: environment]
+    #((self store: (self evaluate: d value in: environment) as: d storage) | environment)
 
   /// A function or class can use its own name, so its variable is there
   /// before it is made: a cell, or a mere place if it does not.
   defineRecursive: d :: DefineLocalStmt in: environment :: Environment -> Environment =>
     d storage =:= #fixed
-      ifTrue: [#((self evaluate: d value in: #(nil | environment)) | environment)]
-      ifFalse: [
-        cell :: LoxCell(LoxValue) := LoxCell holding: nil
-        inside := #(cell | environment)
-        cell put: (self evaluate: d value in: inside)
-        inside
-      ]
+      ifTrue: [^#((self evaluate: d value in: #(nil | environment)) | environment)]
+    cell :: LoxCell(LoxValue) := LoxCell holding: nil
+    inside := #(cell | environment)
+    cell put: (self evaluate: d value in: inside)
+    inside
 
   /// `value` as the environment holds it: in a cell, if something assigns
   /// the variable.
@@ -106,9 +99,7 @@ sealed typed Value subclass: Interpreter
 
   // === Expressions ===
 
-  // The commonest nodes come first. A `match:` over classes tests one arm
-  // after the other, at 80 to 100 ns for each that does not fit; when that is
-  // faster, the order can be the one of the book (BT-7097).
+  // The commonest nodes come first.
   evaluate: expression :: Expr in: environment :: Environment -> LoxValue =>
     expression match: [
       e :: LocalExpr -> self local: e index in: environment;
