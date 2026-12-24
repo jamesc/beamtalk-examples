@@ -79,7 +79,8 @@ package and for Beamtalk itself: the `maelstrom` job in
 [`ci.yml`](../.github/workflows/ci.yml), on pull requests that touch this
 package, on pushes to `main` and daily. It uses `./run` with shorter time
 limits and more frequent partitions (the workflow says why). A failed run's
-results and node logs are the job's `maelstrom-failures` artifact.
+results and node logs are the job's `maelstrom-failures` artifact. Speed and
+message counts are the nightly [benchmark](#benchmark)'s business.
 
 To run a challenge under Maelstrom you need a JDK 11 or newer, and Graphviz
 and gnuplot for Maelstrom's reports:
@@ -127,6 +128,80 @@ reading standard input while another process writes standard output, and the
 node answers nothing more: under Maelstrom, `kafka-b` fails with unseen
 messages. [`notes/sdio1_stall.escript`](notes/sdio1_stall.escript) shows it in
 plain Erlang, without Beamtalk, on OTP 28.
+
+## Benchmark
+
+The challenges measure what Beamtalk is for: actors, message passing, RPCs
+with timeouts, and I/O on standard input and output under load. `bench.py`
+tracks four of them over time:
+
+```bash
+export MAELSTROM=$PWD/maelstrom/maelstrom    # installed as above
+./bench.py run                               # or: just bench. About 3 minutes
+```
+
+It writes `bench-out/results.json` and `bench-out/report.md`. To compare two
+runs, as the nightly does:
+
+```bash
+./bench.py run --out before
+./bench.py run --out after                   # with the other Beamtalk on PATH
+./bench.py compare after/results.json --baseline before/results.json
+```
+
+`just test-bench` tests the parsing and the thresholds, with no Maelstrom.
+
+| Row | `./run` | What it is |
+|---|---|---|
+| 3d | `broadcast-d` | 25 nodes, 100 ms gossip, 100 ms network latency, 100 ops/s, 20 s |
+| 3e | `broadcast-e` | as 3d, 400 ms gossip |
+| 5c | `kafka-c` | 2 nodes, 1,000 ops/s, 20 s |
+| 6c | `txn-c-steady` | 2 nodes, 1,000 ops/s, 20 s, read committed, **no partition** |
+
+Maelstrom takes no random seed, so the rows fix the rates and durations. 6c
+also drops its partition: which one Maelstrom picks is random, and between two
+nodes it moved messages per op between servers from 1.5 to 7.4. CI's `txn-c`
+still checks 6c under partitions.
+
+Each row records:
+
+- `msgs_per_op` and `server_msgs_per_op` (the challenges' "messages per
+  operation" is the second);
+- `median_ms`, `p99_ms` and `max_ms`: for 3d and 3e, Maelstrom's stable
+  latency (until every node has a value); otherwise invocation to reply,
+  from `history.edn`, with `send_` and `poll_` apart in 5c;
+- `availability`, the fraction of operations that succeeded.
+
+The results also record the CPU, cores, memory, OS, and the Beamtalk, OTP and
+Java versions.
+
+### Nightly run and alerts
+
+[`bench.yml`](../.github/workflows/bench.yml) runs it once a night against
+edge Beamtalk, and never on pull requests or `main`. `results.json` is kept as
+the `gossip-glomers-bench` artifact (90 days), in the layout of the vs-elixir
+nightly in [jamesc/beamtalk](https://github.com/jamesc/beamtalk)
+(`{"meta": …, "rows": {id: …}}`). The run's summary shows each figure beside
+the last passing night's.
+
+A metric **over its threshold** is measured again on a fresh runner, and the
+night fails only if it is over both times. One that was not confirmed keeps its
+old baseline figure. A rise has to pass both the percentage and the floor:
+
+| Metric | Rows | Over when |
+|---|---|---|
+| `msgs_per_op`, `server_msgs_per_op` | all | 20% and 0.2 above the baseline |
+| `median_ms` | 3d, 3e | 35% above |
+| `p99_ms` | 3d, 3e | 35% above |
+| `median_ms` (5c: `send_` and `poll_`) | 5c, 6c | 50% and 0.5 ms above |
+| `availability` | all | below 0.99 |
+| `max_ms`; `p99_ms` of 5c and 6c | | never: recorded only |
+
+A run that Maelstrom calls invalid fails the night outright.
+
+### Run-to-run variance
+
+VARIANCE
 
 ## The node library
 

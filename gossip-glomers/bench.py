@@ -9,7 +9,7 @@
                    [--summary FILE] [--merged-out FILE]
 
 `run` runs broadcast 3d and 3e, kafka 5c and txn 6c through ./run, with each
-challenge's own parameters, and writes DIR/results.json and DIR/report.md
+challenge's own parameters (6c without its partition, see ./run), and writes DIR/results.json and DIR/report.md
 (DIR defaults to bench-out). `compare` and `confirm` follow the vs-elixir
 nightly in jamesc/beamtalk (scripts/ci/vs_elixir_nightly.py): the same
 `{"meta": ..., "rows": {id: ...}}` results, compared with the last passing
@@ -37,7 +37,7 @@ ROWS = {
     "3d": ("broadcast-d", "Broadcast, 100 ms gossip", ()),
     "3e": ("broadcast-e", "Broadcast, 400 ms gossip", ()),
     "5c": ("kafka-c", "Kafka-style log, owned keys", ("send", "poll")),
-    "6c": ("txn-c", "Transactions, read committed", ("txn",)),
+    "6c": ("txn-c-steady", "Transactions, read committed, no partition", ("txn",)),
 }
 
 
@@ -204,30 +204,33 @@ def cmd_run(args):
 
 # ── Comparing ───────────────────────────────────────────────────────
 
-# Metric suffix: (percent above the baseline, and at least this much above it).
-# Both have to be exceeded. A metric with no entry is recorded and shown only.
-THRESHOLDS = {
-    "msgs_per_op": (20.0, 0.2),
-    "median_ms": (50.0, 2.0),
-}
+# (rows, metric suffix): (percent above the baseline, and at least this much
+# above it). Both have to be exceeded. A metric with no entry is recorded and
+# shown only. README.md, "Benchmark", has the variance behind these.
+BROADCAST = ("3d", "3e")
+THRESHOLDS = [
+    (tuple(ROWS), "msgs_per_op", (20.0, 0.2)),
+    # A broadcast's latency is mostly the simulated network and the gossip
+    # interval, so it is steadier from run to run than a sub-millisecond reply.
+    (BROADCAST, "median_ms", (35.0, 0.0)),
+    (BROADCAST, "p99_ms", (35.0, 0.0)),
+    (("5c", "6c"), "median_ms", (50.0, 0.5)),
+]
 # Availability is over its threshold below this, whatever the baseline.
 MIN_AVAILABILITY = 0.99
 
 
-def limit(metric):
-    """The threshold of `metric`, or None when it is not gated."""
-    name = "msgs_per_op" if metric.endswith("msgs_per_op") else None
-    if metric.endswith("median_ms"):
-        name = "median_ms"
-    return THRESHOLDS.get(name)
+def limit(rid, metric):
+    """The threshold of a row's metric, or None when it is not gated."""
+    return next((t for rows, suffix, t in THRESHOLDS if rid in rows and metric.endswith(suffix)), None)
 
 
-def is_over(metric, current, base):
+def is_over(rid, metric, current, base):
     if metric == "availability":
         return current < MIN_AVAILABILITY
-    if base is None or limit(metric) is None:
+    if base is None or limit(rid, metric) is None:
         return False
-    percent, floor = limit(metric)
+    percent, floor = limit(rid, metric)
     return current - base > floor and current > base * (1 + percent / 100)
 
 
@@ -242,10 +245,10 @@ def compare(current, baseline):
         for metric in [m for m in {**c, **b} if m != "label"]:
             cur, base = c.get(metric), b.get(metric)
             delta = "-" if cur is None or not base else f"{(cur - base) / base * 100:+.0f}%"
-            gated = metric == "availability" or limit(metric) is not None
+            gated = metric == "availability" or limit(rid, metric) is not None
             if cur is None:
                 verdict = "**MISSING**" if gated else "-"
-            elif is_over(metric, cur, base):
+            elif is_over(rid, metric, cur, base):
                 verdict = "**REGRESSED**"
             elif not gated:
                 verdict = "recorded"

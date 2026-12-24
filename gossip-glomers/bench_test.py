@@ -76,11 +76,19 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(bench.compare(results(server_msgs_per_op=0.3), low)[1], [])
 
     def test_a_slower_median_is_over(self):
-        self.assertEqual(self.over(median_ms=151), ["3d.median_ms"])
-        self.assertEqual(self.over(median_ms=149), [])
+        self.assertEqual(self.over(median_ms=136), ["3d.median_ms"])
+        self.assertEqual(self.over(median_ms=134), [])
 
-    def test_p99_and_max_are_recorded_only(self):
-        self.assertEqual(self.over(p99_ms=2000, max_ms=3000), [])
+    def test_a_slower_broadcast_p99_is_over_and_max_is_recorded_only(self):
+        self.assertEqual(self.over(p99_ms=2000, max_ms=3000), ["3d.p99_ms"])
+
+    def test_kafka_and_txn_gate_medians_above_a_floor_and_not_p99(self):
+        def rows(**metrics):
+            return {"rows": {"5c": {"label": "Kafka", **metrics}}}
+
+        base = rows(send_median_ms=0.7, send_p99_ms=4.0)
+        self.assertEqual(bench.compare(rows(send_median_ms=1.15, send_p99_ms=40.0), base)[1], [])
+        self.assertEqual(bench.compare(rows(send_median_ms=1.3, send_p99_ms=4.0), base)[1], ["5c.send_median_ms"])
 
     def test_low_availability_is_over_even_without_a_baseline(self):
         self.assertEqual(bench.compare(results(availability=0.98), None)[1], ["3d.availability"])

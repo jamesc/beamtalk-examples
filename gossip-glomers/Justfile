@@ -28,5 +28,13 @@ lint:
 clean:
     rm -rf _build
 
+# Run the actor-messaging benchmark (needs MAELSTROM; README.md, "Benchmark")
+bench:
+    ./bench.py run
+
+# Test the benchmark's parsing and thresholds (Python only)
+test-bench:
+    python3 -m unittest bench_test
+
 # Full CI check (fmt + lint + build + test)
 ci: fmt lint build test
