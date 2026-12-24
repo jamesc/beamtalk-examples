@@ -29,13 +29,15 @@ sealed typed Value subclass: LoxCell(T)
 
   /// The cell of the global variable `name`: the same one every time. It
   /// holds nothing until the variable is defined.
-  class global: name :: String -> LoxCell(LoxValue) => LoxCell key: {#global, name}
+  class global: name :: String -> LoxCell(LoxValue) =>
+    LoxCell key: {#global, name}
 
   /// The value the cell holds.
   get -> T => ProcessDictionary at: self.key
 
   /// The value the cell holds, or the value of `block` if it holds nothing.
-  getOr: block :: Block(T) -> T => ProcessDictionary at: self.key ifAbsent: block
+  getOr: block :: Block(T) -> T =>
+    ProcessDictionary at: self.key ifAbsent: block
 
   /// Hold `value` from now on.
   put: value :: T -> T =>

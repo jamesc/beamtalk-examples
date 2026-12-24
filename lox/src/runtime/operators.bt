@@ -34,7 +34,6 @@ sealed typed Object subclass: Operators
   // nearly every use. An `ArithmeticError` means that the result has no
   // float: `FloatLimits` works that out, and what infinity and "not a
   // number" make.
-
   class add: left :: LoxValue to: right :: LoxValue line: line :: Integer -> LoxValue =>
     {left, right} match: [
       {a :: Float, b :: Float} -> [a + b] on: Error do: [:_e | FloatLimits signed: a];
@@ -48,9 +47,12 @@ sealed typed Object subclass: Operators
   class subtract: right :: LoxValue from: left :: LoxValue line: line :: Integer -> LoxNumber =>
     {left, right} match: [
       {a :: Float, b :: Float} -> [a - b] on: Error do: [:_e | FloatLimits signed: a];
-      _ -> self numbers: left and: right line: line do: [:a :b |
-        FloatLimits add: a to: (FloatLimits negate: b)
-      ]
+      _ ->
+        self
+          numbers: left
+          and: right
+          line: line
+          do: [:a :b | FloatLimits add: a to: (FloatLimits negate: b)]
     ]
 
   class multiply: left :: LoxValue by: right :: LoxValue line: line :: Integer -> LoxNumber =>
@@ -67,6 +69,7 @@ sealed typed Object subclass: Operators
 
   class negate: value :: LoxValue line: line :: Integer -> LoxNumber =>
     value match: [
+      // `a negated` answers 0.0 for 0.0, not -0.0; use it once it does (BT-6532).
       a :: Float -> a * -1.0;
       a :: Symbol -> FloatLimits negate: a;
       _ -> LoxRuntimeError line: line message: "Operand must be a number."
@@ -82,9 +85,12 @@ sealed typed Object subclass: Operators
   class is: left :: LoxValue atMost: right :: LoxValue line: line :: Integer -> Boolean =>
     {left, right} match: [
       {a :: Float, b :: Float} -> a <= b;
-      _ -> self numbers: left and: right line: line do: [:a :b |
-        (FloatLimits is: a lessThan: b) or: [self is: a equalTo: b]
-      ]
+      _ ->
+        self
+          numbers: left
+          and: right
+          line: line
+          do: [:a :b | (FloatLimits is: a lessThan: b) or: [self is: a equalTo: b]]
     ]
 
   /// The value of `block` for two operands that must be numbers.
@@ -111,6 +117,7 @@ sealed typed Object subclass: Operators
   /// ```beamtalk
   /// Operators display: 3.0     // => "3"
   /// Operators display: 0.5     // => "0.5"
+  /// Operators display: 1.0e20  // => "1.0e20"
   /// Operators display: nil     // => "nil"
   /// ```
   class display: value :: LoxValue -> String =>
@@ -129,7 +136,11 @@ sealed typed Object subclass: Operators
       b -> b asString
     ]
 
-  /// A whole number is written without its fraction.
+  /// A whole number is written without its fraction, and up to 15 digits
+  /// also without an exponent. Zero can be negative.
   class displayFloat: number :: Float -> String =>
-    text := number asString
-    (text endsWith: ".0") ifTrue: [text take: text size - 2] ifFalse: [text]
+    number =:= -0.0 ifTrue: [^"-0"]
+    whole := number truncated
+    (whole asFloat == number and: [whole abs < 1000000000000000])
+      ifTrue: [whole asString]
+      ifFalse: [number asString]

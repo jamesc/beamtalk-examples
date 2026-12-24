@@ -1,0 +1,59 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+// Expectation — what the comments of a test program say it does (see
+// BookTest), read by the rules of the book's own runner.
+sealed typed Value subclass: Expectation
+  field: output :: List(String) = #()
+  // Mistakes found before the program runs, each as "[line 3] Error ...".
+  field: mistakes :: List(String) = #()
+  // The message and the "[line 3]" of an error that ends the program.
+  field: runtimeError :: List(String) = #()
+
+  class of: source :: String -> Expectation =>
+    lines := source lines
+    (1 to: lines size) inject: self new into: [:all :n | all with: (lines at: n) at: n]
+
+  // This, with what the comment on line `n`, if any, expects. Only the first
+  // form that fits counts.
+  with: line :: String at: n :: Integer -> Expectation =>
+    // Two mistakes that the book's interpreters report differently are
+    // marked with the language of the one that does. We are like the first,
+    // the one in Java.
+    text := line replaceAll: "// [java line " with: "// [line "
+    (self after: "// expect: ?" in: text)
+      ifNotNil: [:printed | ^self withOutput: (self.output add: printed)]
+    (self after: "// (?=Error)" in: text)
+      ifNotNil: [:mistake | ^self withMistakes: (self.mistakes add: "[line {n}] {mistake}")]
+    (self after: "// (?=\\[line \\d+\\] Error)" in: text)
+      ifNotNil: [:mistake | ^self withMistakes: (self.mistakes add: mistake)]
+    (self after: "// expect runtime error: " in: text)
+      ifNotNil: [:message | ^self withRuntimeError: #(message, "[line {n}]")]
+    self
+
+  // The text after the first match of `pattern` in `line`, or nil.
+  after: pattern :: String in: line :: String -> String | Nil =>
+    (line splitRegex: pattern) match: [
+      #(_before, after) -> after;
+      _ -> nil
+    ]
+
+  exitCode -> Integer =>
+    self.mistakes isEmpty ifFalse: [^65]
+    self.runtimeError isEmpty ifTrue: [0] ifFalse: [70]
+
+  // How `outcome` is not as expected: nothing, if the test passes. The
+  // book's runner compares mistakes without their order.
+  differencesFrom: outcome :: LoxOutcome -> List(String) =>
+    expectedErrors := self.runtimeError ++ self.mistakes sort
+    actualErrors := self.runtimeError isEmpty
+      ifTrue: [outcome errors sort]
+      ifFalse: [outcome errors]
+    (self difference: "printed" from: self.output to: (outcome output flatMap: [:text | text lines])
+    ) ++ (self difference: "errors" from: expectedErrors to: actualErrors)
+      ++ (self difference: "exit code" from: #(self exitCode) to: #(outcome exitCode))
+
+  difference: what :: String
+      from: expected :: List(Object)
+      to: actual :: List(Object) -> List(String) =>
+    expected =:= actual ifTrue: [#()] ifFalse: [#("{what}: expected {expected}, got {actual}")]

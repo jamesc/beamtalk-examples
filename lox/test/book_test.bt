@@ -1,0 +1,133 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+// BookTest — the test suite of "Crafting Interpreters" (upstream/test), run
+// the way the book's own runner (tool/bin/test.dart) runs it, but in this
+// process. There is one test here for each directory of the suite.
+//
+// What a file expects is in its comments:
+//
+//   // expect: text                the program prints this line
+//   // expect runtime error: text  it stops with this error, on this line
+//   // Error at 'x': text          this line has this mistake
+//   // [line 3] Error at 'x': text line 3 has this mistake
+//
+// A program must print the lines it expects and no others, report the
+// mistakes it expects and no others, and end with the right exit code.
+typed TestCase subclass: BookTest
+
+  testAssignment -> Nil => self checkDirectory: "assignment"
+
+  testBlock -> Nil => self checkDirectory: "block"
+
+  testBool -> Nil => self checkDirectory: "bool"
+
+  testCall -> Nil => self checkDirectory: "call"
+
+  testClass -> Nil => self checkDirectory: "class"
+
+  testClosure -> Nil => self checkDirectory: "closure"
+
+  testComments -> Nil => self checkDirectory: "comments"
+
+  testConstructor -> Nil => self checkDirectory: "constructor"
+
+  testField -> Nil => self checkDirectory: "field"
+
+  testFor -> Nil => self checkDirectory: "for"
+
+  testFunction -> Nil => self checkDirectory: "function"
+
+  testIf -> Nil => self checkDirectory: "if"
+
+  testInheritance -> Nil => self checkDirectory: "inheritance"
+
+  testLimit -> Nil => self checkDirectory: "limit"
+
+  testLogicalOperator -> Nil => self checkDirectory: "logical_operator"
+
+  testMethod -> Nil => self checkDirectory: "method"
+
+  testNil -> Nil => self checkDirectory: "nil"
+
+  testNumber -> Nil => self checkDirectory: "number"
+
+  testOperator -> Nil => self checkDirectory: "operator"
+
+  testPrint -> Nil => self checkDirectory: "print"
+
+  testRegression -> Nil => self checkDirectory: "regression"
+
+  testReturn -> Nil => self checkDirectory: "return"
+
+  testString -> Nil => self checkDirectory: "string"
+
+  testSuper -> Nil => self checkDirectory: "super"
+
+  testThis -> Nil => self checkDirectory: "this"
+
+  testVariable -> Nil => self checkDirectory: "variable"
+
+  testWhile -> Nil => self checkDirectory: "while"
+
+  // The files outside any directory.
+  testTopLevel -> Nil =>
+    self checkAll: #("empty_file.lox", "precedence.lox", "unexpected_character.lox")
+
+  // Chapter 4: the program is its tokens.
+  testScanning -> Nil =>
+    (self filesIn: "scanning") do: [:path |
+      tokens := Scanner scan: (self read: path)
+      self assert: (tokens collect: [:t | t describe]) equals: (self linesExpectedBy: path)
+    ]
+
+  // Chapter 6: the program is an expression, shown as a tree.
+  testParsing -> Nil =>
+    path := "expressions/parse.lox"
+    tree := Parser parseExpression: (Scanner scan: (self read: path))
+    self assert: #(AstPrinter print: tree) equals: (self linesExpectedBy: path)
+
+  // Chapter 7: the program is an expression, shown as its value.
+  testEvaluating -> Nil =>
+    path := "expressions/evaluate.lox"
+    tree := Parser parseExpression: (Scanner scan: (self read: path))
+    value := (Interpreter printing: [:_line | nil]) evaluate: tree in: #()
+    self assert: #(Operators display: value) equals: (self linesExpectedBy: path)
+
+  // Every directory of the suite is tested above, or is `benchmark`.
+  testNothingLeftOut -> Nil =>
+    names := (File listDirectory: self root) unwrap
+    self assert: (names reject: [:name | name endsWith: ".lox"]) size equals: 30
+
+  // The files the book's own runner skips for its tree-walker, because it
+  // has none of the limits they are about.
+  skipped -> List(String) =>
+    #(
+      "limit/loop_too_large.lox", "limit/no_reuse_constants.lox", "limit/stack_overflow.lox",
+      "limit/too_many_constants.lox", "limit/too_many_locals.lox", "limit/too_many_upvalues.lox"
+    )
+
+  // === The runner ===
+  root -> String => "upstream/test/"
+
+  checkDirectory: name :: String -> Nil => self checkAll: (self filesIn: name)
+
+  checkAll: paths :: List(String) -> Nil =>
+    failures := paths reject: [:path | self skipped includes: path]
+      |> flatMap: [:path | self failuresOf: path]
+    self assert: failures equals: #()
+
+  filesIn: directory :: String -> List(String) =>
+    names := (File listDirectory: self root ++ directory) unwrap
+    names sort collect: [:name | "{directory}/{name}"]
+
+  read: path :: String -> String => (File readAll: self root ++ path) unwrap
+
+  linesExpectedBy: path :: String -> List(String) =>
+    (Expectation of: (self read: path)) output
+
+  // What went wrong with the program in `path`, each with the file's name.
+  failuresOf: path :: String -> List(String) =>
+    source := self read: path
+    problems := (Expectation of: source) differencesFrom: (Lox run: source)
+    problems collect: [:problem | "{path}: {problem}"]

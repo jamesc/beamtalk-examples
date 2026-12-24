@@ -1,0 +1,29 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// AstPrinter — writes an expression with parentheses that show its
+/// structure (chapter 5). It knows the expressions of chapter 6, which are
+/// those the book prints.
+///
+/// ## Examples
+/// ```beamtalk
+/// tree := Parser parseExpression: (Scanner scan: "1 + 2 * -3")
+/// AstPrinter print: tree   // => "(+ 1.0 (* 2.0 (- 3.0)))"
+/// ```
+sealed typed Object subclass: AstPrinter
+
+  class print: expression :: Expr -> String =>
+    expression match: [
+      e :: LiteralExpr -> self literal: e value;
+      e :: GroupingExpr -> "(group {self print: e expression})";
+      e :: UnaryExpr -> "({e operator lexeme} {self print: e right})";
+      e :: BinaryExpr -> "({e operator lexeme} {self print: e left} {self print: e right})";
+      other -> self error: "AstPrinter cannot print a {other class}"
+    ]
+
+  /// A number has its fraction here even when it is zero.
+  class literal: value :: LoxValue -> String =>
+    value match: [
+      number :: Float -> number printString;
+      other -> Operators display: other
+    ]

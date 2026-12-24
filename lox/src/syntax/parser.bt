@@ -49,12 +49,15 @@ sealed typed Object subclass: Parser
       ]
     ]
       on: LoxSyntaxError
-      do: [:e | {Malformed problem: e problem, self synchronize: e tokens rest after: e tokens first}]
+      do: [:e |
+        {Malformed problem: e problem, self synchronize: e tokens rest after: e tokens first}
+      ]
 
   /// Skip to where a statement seems to start: after a `;`, or at a keyword
   /// that begins one. `previous` is the token before `tokens`.
   class synchronize: tokens :: List(Token) after: previous :: Token -> List(Token) =>
-    (tokens isEmpty or: [previous type =:= #semicolon]) ifTrue: [^self orEnd: tokens after: previous]
+    (tokens isEmpty or: [previous type =:= #semicolon])
+      ifTrue: [^self orEnd: tokens after: previous]
     tokens first type match: [
       #class -> tokens;
       #fun -> tokens;
@@ -75,15 +78,9 @@ sealed typed Object subclass: Parser
   class classDeclaration: tokens :: List(Token) -> Parsed(Stmt) =>
     {name, afterName} := self expect: #identifier from: tokens message: "Expect class name."
     {parent, afterParent} := self superclass: afterName
-    {_, body} := self
-      expect: #leftBrace
-      from: afterParent
-      message: "Expect '\{' before class body."
+    {_, body} := self expect: #leftBrace from: afterParent message: "Expect '\{' before class body."
     {methods, afterMethods} := self methods: body
-    {_, rest} := self
-      expect: #rightBrace
-      from: afterMethods
-      message: "Expect '}' after class body."
+    {_, rest} := self expect: #rightBrace from: afterMethods message: "Expect '}' after class body."
     {ClassStmt name: name superclassName: parent methods: methods, rest}
 
   class superclass: tokens :: List(Token) -> Parsed(Token | Nil) =>
@@ -160,9 +157,7 @@ sealed typed Object subclass: Parser
     {condition, afterCondition} := self condition: tokens of: "if"
     {thenBranch, afterThen} := self statement: afterCondition
     afterThen first type =:= #else
-      ifFalse: [
-        ^{IfStmt condition: condition thenBranch: thenBranch elseBranch: nil, afterThen}
-      ]
+      ifFalse: [^{IfStmt condition: condition thenBranch: thenBranch elseBranch: nil, afterThen}]
     {elseBranch, rest} := self statement: afterThen rest
     {IfStmt condition: condition thenBranch: thenBranch elseBranch: elseBranch, rest}
 
@@ -226,10 +221,7 @@ sealed typed Object subclass: Parser
     tokens first type =:= #semicolon
       ifTrue: [^{ReturnStmt keyword: keyword value: nil, tokens rest}]
     {value, afterValue} := self expression: tokens
-    {_, rest} := self
-      expect: #semicolon
-      from: afterValue
-      message: "Expect ';' after return value."
+    {_, rest} := self expect: #semicolon from: afterValue message: "Expect ';' after return value."
     {ReturnStmt keyword: keyword value: value, rest}
 
   class expressionStatement: tokens :: List(Token) -> Parsed(Stmt) =>
@@ -298,11 +290,10 @@ sealed typed Object subclass: Parser
 
   class unary: tokens :: List(Token) -> Parsed(Expr) =>
     operator := tokens first
-    (operator type =:= #bang or: [operator type =:= #minus])
-      ifFalse: [
-        {primary, afterPrimary} := self primary: tokens
-        ^self callsOn: primary tokens: afterPrimary
-      ]
+    (operator type =:= #bang or: [operator type =:= #minus]) ifFalse: [
+      {primary, afterPrimary} := self primary: tokens
+      ^self callsOn: primary tokens: afterPrimary
+    ]
     {right, rest} := self unary: tokens rest
     {UnaryExpr operator: operator right: right, rest}
 
@@ -330,7 +321,8 @@ sealed typed Object subclass: Parser
     {argument, afterArgument} := self expression: tokens
     checked := count =:= 256
       ifTrue: [
-        Malformed problem: (LoxError at: tokens first message: "Can't have more than 255 arguments.")
+        Malformed
+          problem: (LoxError at: tokens first message: "Can't have more than 255 arguments.")
       ]
       ifFalse: [argument]
     afterArgument first type =:= #comma ifFalse: [^{#(checked), afterArgument}]
@@ -338,10 +330,7 @@ sealed typed Object subclass: Parser
     {#(checked | arguments), rest}
 
   class property: object :: Expr tokens: tokens :: List(Token) -> Parsed(Expr) =>
-    {name, rest} := self
-      expect: #identifier
-      from: tokens
-      message: "Expect property name after '.'."
+    {name, rest} := self expect: #identifier from: tokens message: "Expect property name after '.'."
     self callsOn: (GetExpr object: object name: name) tokens: rest
 
   class primary: tokens :: List(Token) -> Parsed(Expr) =>

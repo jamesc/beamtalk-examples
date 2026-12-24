@@ -15,4 +15,5 @@ sealed typed Value subclass: FunctionExpr
   arity -> Integer => self.parameters size
 
   /// Is any parameter assigned?
-  hasCells -> Boolean => self.parameters anySatisfy: [:storage | storage =/= #fixed]
+  hasCells -> Boolean =>
+    self.parameters anySatisfy: [:storage | storage =/= #fixed]

@@ -36,14 +36,14 @@ sealed typed Value subclass: Scope
 
   /// The position of the innermost variable called `name`, or nil if it is
   /// not a local one.
-  indexOf: name :: String -> Integer | Nil => self find: name in: self.locals from: 0
+  indexOf: name :: String -> Integer | Nil =>
+    self find: name in: self.locals from: 0
 
   find: name :: String in: locals :: List(Local) from: index :: Integer -> Integer | Nil =>
     locals match: [
       #() -> nil;
-      #(local | rest) -> (local name =:= name)
-        ifTrue: [index]
-        ifFalse: [self find: name in: rest from: index + 1]
+      #(local | rest) ->
+        (local name =:= name) ifTrue: [index] ifFalse: [self find: name in: rest from: index + 1]
     ]
 
   /// Has this block already declared `name`?

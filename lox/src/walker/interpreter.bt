@@ -18,7 +18,8 @@ sealed typed Value subclass: Interpreter
   /// Takes each line the program prints.
   field: print :: Block(String, Object)
 
-  class printing: print :: Block(String, Object) -> Interpreter => Interpreter print: print
+  class printing: print :: Block(String, Object) -> Interpreter =>
+    Interpreter print: print
 
   /// Run a whole program. A mistake in it raises a `LoxRuntimeError`.
   run: program :: List(Stmt) -> Completion => self executeAll: program in: #()
@@ -30,8 +31,7 @@ sealed typed Value subclass: Interpreter
   executeAll: statements :: List(Stmt) in: environment :: Environment -> Completion =>
     statements match: [
       #() -> #done;
-      #(d :: DefineLocalStmt | rest) ->
-        self executeAll: rest in: (self define: d in: environment);
+      #(d :: DefineLocalStmt | rest) -> self executeAll: rest in: (self define: d in: environment);
       #(statement | rest) -> (self execute: statement in: environment) match: [
         #done -> self executeAll: rest in: environment;
         returned -> returned
@@ -46,8 +46,7 @@ sealed typed Value subclass: Interpreter
       s :: BlockStmt -> self executeAll: s statements in: environment;
       s :: WhileStmt -> self while: s in: environment;
       s :: PrintStmt -> self print: s in: environment;
-      s :: DefineGlobalStmt ->
-        self discard: (s cell put: (self evaluate: s value in: environment));
+      s :: DefineGlobalStmt -> self discard: (s cell put: (self evaluate: s value in: environment));
       other -> self error: "The interpreter cannot run a {other class}"
     ]
 
@@ -78,9 +77,8 @@ sealed typed Value subclass: Interpreter
       ^#((self store: (self evaluate: d value in: environment) as: d storage) | environment)
     ]
     // Nothing reads the variable of a #fixed function from inside it.
-    d storage =:= #fixed ifTrue: [
-      ^#((self evaluate: d value in: #(nil | environment)) | environment)
-    ]
+    d storage =:= #fixed
+      ifTrue: [^#((self evaluate: d value in: #(nil | environment)) | environment)]
     cell :: LoxCell(LoxValue) := LoxCell holding: nil
     inside := #(cell | environment)
     cell put: (self evaluate: d value in: inside)
@@ -124,9 +122,7 @@ sealed typed Value subclass: Interpreter
     ]
 
   at: index :: Integer in: environment :: Environment -> LoxValue | LoxCell(LoxValue) =>
-    index =:= 0
-      ifTrue: [environment first]
-      ifFalse: [self at: index - 1 in: environment rest]
+    index =:= 0 ifTrue: [environment first] ifFalse: [self at: index - 1 in: environment rest]
 
   setLocal: e :: SetLocalExpr in: environment :: Environment -> LoxValue =>
     value := self evaluate: e value in: environment
@@ -180,10 +176,7 @@ sealed typed Value subclass: Interpreter
   call: e :: CallExpr in: environment :: Environment -> LoxValue =>
     e callee match: [
       property :: GetExpr -> self send: property arguments: e in: environment;
-      callee -> self
-        call: (self evaluate: callee in: environment)
-        arguments: e
-        in: environment
+      callee -> self call: (self evaluate: callee in: environment) arguments: e in: environment
     ]
 
   send: property :: GetExpr arguments: e :: CallExpr in: environment :: Environment -> LoxValue =>
@@ -265,10 +258,7 @@ sealed typed Value subclass: Interpreter
     arguments match: [
       #() -> outer;
       #(argument | rest) ->
-        self
-          push: rest
-          onto: #((self evaluate: argument in: environment) | outer)
-          in: environment
+        self push: rest onto: #((self evaluate: argument in: environment) | outer) in: environment
     ]
 
   /// `frame` with a cell for each parameter that is assigned. `storages` is
@@ -281,12 +271,9 @@ sealed typed Value subclass: Interpreter
     ]
 
   check: count :: Integer against: arity :: Integer at: paren :: Token -> Boolean =>
-    count =:= arity
-      ifFalse: [
-        LoxRuntimeError
-          line: paren line
-          message: "Expected {arity} arguments but got {count}."
-      ]
+    count =:= arity ifFalse: [
+      LoxRuntimeError line: paren line message: "Expected {arity} arguments but got {count}."
+    ]
     true
 
   // === Classes and instances ===
@@ -310,9 +297,7 @@ sealed typed Value subclass: Interpreter
     receiver := self instance: (self evaluate: e object in: environment) of: e
     receiver contents
       at: e name lexeme
-      ifAbsent: [
-        LoxBoundMethod of: (self method: e name of: receiver loxClass) on: receiver
-      ]
+      ifAbsent: [LoxBoundMethod of: (self method: e name of: receiver loxClass) on: receiver]
 
   instance: value :: LoxValue of: e :: GetExpr -> LoxInstance =>
     value match: [
@@ -332,7 +317,10 @@ sealed typed Value subclass: Interpreter
       ifNil: [LoxRuntimeError line: name line message: "Undefined property '{name lexeme}'."]
 
   superMethod: e :: SuperMethodExpr in: environment :: Environment -> LoxValue =>
-    {self evaluate: e superclass in: environment, self evaluate: e receiver in: environment} match: [
+    {
+      self evaluate: e superclass in: environment,
+      self evaluate: e receiver in: environment
+    } match: [
       {parent :: LoxClass, receiver :: LoxInstance} ->
         LoxBoundMethod of: (self method: e method of: parent) on: receiver;
       _ -> self error: "The variables around a method are not a class and an instance"

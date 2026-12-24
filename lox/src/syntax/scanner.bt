@@ -20,7 +20,8 @@ sealed typed Value subclass: Scanner
   field: problems :: List(LoxError) = #()
 
   /// The tokens of `source`, the last of them an `#eof`.
-  class scan: source :: String -> List(Token) => (Scanner new scan: source) tokens reversed
+  class scan: source :: String -> List(Token) =>
+    (Scanner new scan: source) tokens reversed
 
   /// The tokens of `source`, and the mistakes in it. Scanning goes on after a
   /// mistake.
@@ -79,7 +80,8 @@ sealed typed Value subclass: Scanner
     fraction := self span: source from: whole + 1 while: [:c | self isDigit: c]
     hasFraction := fraction > (whole + 1) and: [(source byteAt: whole) =:= 46]
     {text, rest} := self split: source at: (hasFraction ifTrue: [fraction] ifFalse: [whole])
-    (self add: #number lexeme: text literal: text asFloat) scan: rest
+    value := hasFraction ifTrue: [text asFloat] ifFalse: [text asInteger asFloat]
+    (self add: #number lexeme: text literal: value) scan: rest
 
   /// An identifier or a keyword.
   word: source :: Binary -> Scanner =>
@@ -90,9 +92,7 @@ sealed typed Value subclass: Scanner
   /// A string, whose opening quote has been read. It may span lines.
   string: source :: Binary -> Scanner =>
     end := source indexOf: """"
-    end isNil ifTrue: [
-      ^(self skipLines: source) problem: "Unterminated string." |> scan: <<>>
-    ]
+    end isNil ifTrue: [^(self skipLines: source) problem: "Unterminated string." |> scan: <<>>]
     {text, rest} := self split: source at: end - 1
     (self skipLines: text) add: #string lexeme: """{text}""" literal: text
       |> scan: (rest part: 1 size: rest size - 1)
@@ -134,7 +134,9 @@ sealed typed Value subclass: Scanner
 
   /// The offset of the first byte of `source`, at `offset` or after, that
   /// does not pass `test`.
-  span: source :: Binary from: offset :: Integer while: test :: Block(Integer, Boolean) -> Integer =>
+  span: source :: Binary
+      from: offset :: Integer
+      while: test :: Block(Integer, Boolean) -> Integer =>
     size := source size
     end := offset
     [end < size and: [test value: (source byteAt: end)]] whileTrue: [end := end + 1]
@@ -164,4 +166,5 @@ sealed typed Value subclass: Scanner
     self withProblems: #((LoxError line: self.line message: message) | self.problems)
 
   /// Count the line breaks of `text`.
-  skipLines: text :: Binary -> Scanner => self withLine: self.line + (text split: "\n") size - 1
+  skipLines: text :: Binary -> Scanner =>
+    self withLine: self.line + (text split: "\n") size - 1
