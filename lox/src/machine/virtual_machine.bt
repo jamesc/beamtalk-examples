@@ -26,6 +26,10 @@ sealed typed Value subclass: VirtualMachine
   class printing: print :: Block(String, Object) -> VirtualMachine =>
     VirtualMachine print: print
 
+  /// How deep calls can nest. The BEAM's stack grows as needed, so this is
+  /// only to end a recursion that does not end itself.
+  class deepest -> Integer => 10000
+
   /// Compile and run a whole program. Answers the limits of the bytecode it
   /// exceeds; then it does not run. A mistake while it runs raises a
   /// `LoxRuntimeError`.
@@ -37,10 +41,6 @@ sealed typed Value subclass: VirtualMachine
   execute: chunk :: Chunk -> LoxValue =>
     self run: chunk code stack: #(nil) in: (Frame script: chunk)
 
-  /// How deep calls can nest. The BEAM's stack grows as needed, so this is
-  /// only to end a recursion that does not end itself.
-  class deepest -> Integer => 10000
-
   // === The loop ===
 
   /// Run `code` to the end of the function it is in, whose frame is `frame`,
@@ -50,19 +50,21 @@ sealed typed Value subclass: VirtualMachine
     code match: [
       <<op, a, b:16, rest/binary>> -> op match: [
         $j -> self run: (self skip: b in: rest) stack: stack in: frame;
-        $? -> (self isTrue: stack)
-          ifTrue: [self run: rest stack: stack rest in: frame]
-          ifFalse: [self run: (self skip: b in: rest) stack: stack rest in: frame];
-        $& -> (self isTrue: stack)
-          ifTrue: [self run: rest stack: stack rest in: frame]
-          ifFalse: [self run: (self skip: b in: rest) stack: stack in: frame];
-        $| -> (self isTrue: stack)
-          ifTrue: [self run: (self skip: b in: rest) stack: stack in: frame]
-          ifFalse: [self run: rest stack: stack rest in: frame];
+        $? ->
+          (self isTrue: stack)
+            ifTrue: [self run: rest stack: stack rest in: frame]
+            ifFalse: [self run: (self skip: b in: rest) stack: stack rest in: frame];
+        $& ->
+          (self isTrue: stack)
+            ifTrue: [self run: rest stack: stack rest in: frame]
+            ifFalse: [self run: (self skip: b in: rest) stack: stack in: frame];
+        $| ->
+          (self isTrue: stack)
+            ifTrue: [self run: (self skip: b in: rest) stack: stack in: frame]
+            ifFalse: [self run: rest stack: stack rest in: frame];
         $^ -> self run: (self back: b from: rest in: frame) stack: stack in: frame;
         $r -> self value: stack first;
-        _ ->
-          self run: rest stack: (self perform: op a: a b: b on: stack in: frame) in: frame
+        _ -> self run: rest stack: (self perform: op a: a b: b on: stack in: frame) in: frame
       ];
       _ -> self error: "The code ends without a return"
     ]
@@ -138,7 +140,8 @@ sealed typed Value subclass: VirtualMachine
     value :: LoxValue := item
     value
 
-  isTrue: stack :: Stack -> Boolean => Operators isTrue: (self value: stack first)
+  isTrue: stack :: Stack -> Boolean =>
+    Operators isTrue: (self value: stack first)
 
   at: index :: Integer in: stack :: Stack -> LoxValue | LoxCell(LoxValue) =>
     index =:= 0 ifTrue: [stack first] ifFalse: [self at: index - 1 in: stack rest]
@@ -171,9 +174,7 @@ sealed typed Value subclass: VirtualMachine
     stack rest
 
   global: cell :: LoxCell(LoxValue) line: line :: Integer -> LoxValue =>
-    cell getOr: [
-      LoxRuntimeError line: line message: "Undefined variable '{cell globalName}'."
-    ]
+    cell getOr: [LoxRuntimeError line: line message: "Undefined variable '{cell globalName}'."]
 
   setGlobal: cell :: LoxCell(LoxValue) to: stack :: Stack line: line :: Integer -> Stack =>
     self global: cell line: line
@@ -266,18 +267,14 @@ sealed typed Value subclass: VirtualMachine
         self enter: (self closure: init) with: count on: prepared line: line in: frame
       ]
 
-  native: n :: LoxNative
-      with: count :: Integer
-      on: stack :: Stack
-      line: line :: Integer -> Stack =>
+  native: n :: LoxNative with: count :: Integer on: stack :: Stack line: line :: Integer -> Stack =>
     self check: count against: n arity line: line
     arguments := (stack take: count) reversed collect: [:item | self value: item]
     #((n block value: arguments) | (self drop: count + 1 from: stack))
 
   check: count :: Integer against: arity :: Integer line: line :: Integer -> Boolean =>
-    count =:= arity ifFalse: [
-      LoxRuntimeError line: line message: "Expected {arity} arguments but got {count}."
-    ]
+    count =:= arity
+      ifFalse: [LoxRuntimeError line: line message: "Expected {arity} arguments but got {count}."]
     true
 
   /// A method of a class this machine made, which has no other kind.
@@ -311,9 +308,7 @@ sealed typed Value subclass: VirtualMachine
     receiver := self instance: stack first line: line
     value := receiver contents
       at: name
-      ifAbsent: [
-        LoxBoundMethod of: (self find: name in: receiver loxClass line: line) on: receiver
-      ]
+      ifAbsent: [LoxBoundMethod of: (self find: name in: receiver loxClass line: line) on: receiver]
     #(value | stack rest)
 
   /// Like `get:line:on:`, for a value that is called next. Nothing else will
@@ -349,5 +344,4 @@ sealed typed Value subclass: VirtualMachine
     ]
 
   find: name :: String in: c :: LoxClass line: line :: Integer -> LoxCode =>
-    (c methodAt: name)
-      ifNil: [LoxRuntimeError line: line message: "Undefined property '{name}'."]
+    (c methodAt: name) ifNil: [LoxRuntimeError line: line message: "Undefined property '{name}'."]

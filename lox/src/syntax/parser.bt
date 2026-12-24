@@ -20,7 +20,7 @@ sealed typed Object subclass: Parser
 
   /// The statements of a whole program.
   class parse: tokens :: List(Token) -> List(Stmt) =>
-    {statements, _} := self declarations: tokens until: #eof
+    {statements, _} := self declarations: tokens until: #eof after: #()
     statements
 
   /// The one expression `tokens` hold.
@@ -32,12 +32,17 @@ sealed typed Object subclass: Parser
   // === Declarations ===
 
   /// Declarations up to `end`, which is not read, or the end of the source.
-  class declarations: tokens :: List(Token) until: end :: TokenType -> Parsed(List(Stmt)) =>
+  /// `before` has those already read, last first.
+  class declarations: tokens :: List(Token)
+      until: end :: TokenType
+      after: before :: List(Stmt) -> Parsed(List(Stmt)) =>
     type := tokens first type
-    (type =:= end or: [type =:= #eof]) ifTrue: [^{#(), tokens}]
-    {statement, afterFirst} := self declaration: tokens
-    {statements, rest} := self declarations: afterFirst until: end
-    {#(statement | statements), rest}
+    (type =:= end or: [type =:= #eof])
+      ifTrue: [{before reversed, tokens}]
+      ifFalse: [
+        {statement, rest} := self declaration: tokens
+        self declarations: rest until: end after: #(statement | before)
+      ]
 
   class declaration: tokens :: List(Token) -> Parsed(Stmt) =>
     [
@@ -144,27 +149,22 @@ sealed typed Object subclass: Parser
 
   /// A block whose opening brace has been read.
   class block: tokens :: List(Token) -> Parsed(BlockStmt) =>
-    {statements, end} := self declarations: tokens until: #rightBrace
+    {statements, end} := self declarations: tokens until: #rightBrace after: #()
     {brace, rest} := self expect: #rightBrace from: end message: "Expect '}' after block."
     {BlockStmt statements: statements end: brace, rest}
 
   class ifStatement: tokens :: List(Token) keyword: keyword :: Token -> Parsed(Stmt) =>
     {condition, afterCondition} := self condition: tokens of: "if"
     {thenBranch, afterThen} := self statement: afterCondition
-    afterThen first type =:= #else
-      ifFalse: [
-        ^{
-          IfStmt keyword: keyword condition: condition thenBranch: thenBranch elseBranch: nil,
-          afterThen
-        }
-      ]
+    afterThen first type =:= #else ifFalse: [
+      ^{
+        IfStmt keyword: keyword condition: condition thenBranch: thenBranch elseBranch: nil,
+        afterThen
+      }
+    ]
     {elseBranch, rest} := self statement: afterThen rest
     {
-      IfStmt
-        keyword: keyword
-        condition: condition
-        thenBranch: thenBranch
-        elseBranch: elseBranch,
+      IfStmt keyword: keyword condition: condition thenBranch: thenBranch elseBranch: elseBranch,
       rest
     }
 

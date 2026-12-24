@@ -73,8 +73,15 @@ sealed typed Value subclass: Compiler
     compiler := self new statements: program |> return
     {compiler chunk: "script" arity: 0, compiler problems reversed}
 
+  /// The longest jump, in instructions.
+  class farthest -> Integer => 65535
+
   chunk: name :: String arity: arity :: Integer -> Chunk =>
-    Chunk name: name arity: arity code: self.code constants: (Tuple withAll: self.constants reversed)
+    Chunk
+      name: name
+      arity: arity
+      code: self.code
+      constants: (Tuple withAll: self.constants reversed)
 
   // === Statements ===
   statements: statements :: List(Stmt) -> Compiler =>
@@ -127,11 +134,8 @@ sealed typed Value subclass: Compiler
     test := self expression: s condition
     thenPart := test part: test height - 1 |> statement: s thenBranch
     elsePart := thenPart part: test height - 1
-    otherwise := s elseBranch
-      ifNil: [elsePart]
-      ifNotNil: [:branch | elsePart statement: branch]
-    skipElse := otherwise withCode: thenPart code
-      |> op: $j over: otherwise code at: s keyword
+    otherwise := s elseBranch ifNil: [elsePart] ifNotNil: [:branch | elsePart statement: branch]
+    skipElse := otherwise withCode: thenPart code |> op: $j over: otherwise code at: s keyword
     skipElse withCode: test code
       |> op: $? over: skipElse code at: s keyword
       |> append: skipElse code
@@ -151,9 +155,7 @@ sealed typed Value subclass: Compiler
     checked withCode: <<(self.code)/binary, (loop code)/binary>>
 
   returnStatement: s :: ReturnStmt -> Compiler =>
-    s value
-      ifNil: [self return]
-      ifNotNil: [:value | self expression: value |> op: $r pushing: -1]
+    s value ifNil: [self return] ifNotNil: [:value | self expression: value |> op: $r pushing: -1]
 
   /// Return without a value: `nil`, or `this` from an initializer. This also
   /// ends every function.
@@ -245,15 +247,12 @@ sealed typed Value subclass: Compiler
   /// is then pushed here, for `F` to take. `base` is the variable a method
   /// has for `this`.
   function: e :: FunctionExpr base: base :: List(Variable) -> Compiler =>
-    start := Compiler new
-      withOuter: self.variables ++ self.outer
+    start := Compiler new withOuter: self.variables ++ self.outer
       |> withVariables: base
       |> withIsInitializer: e kind =:= #initializer
       |> withProblems: self.problems
     entered := e parameters inject: start into: [:c :storage | c parameter: storage]
-    inside := entered boxParameters
-      |> statements: e body
-      |> return
+    inside := entered boxParameters |> statements: e body |> return
     chunk := inside chunk: e name lexeme arity: e arity
     count := inside captured size
     pushed := inside captured
@@ -269,18 +268,17 @@ sealed typed Value subclass: Compiler
 
   /// Put the parameters in cells that need it. All are on the stack by now.
   boxParameters -> Compiler =>
-    self.variables
-      reject: [:variable | variable storage =/= #shared]
-      |> inject: self into: [:compiler :variable |
-        compiler op: $B a: 0 b: self.height - 1 - variable slot pushing: 0
-      ]
+    self.variables reject: [:variable | variable storage =/= #shared]
+      |> inject: self
+         into: [:compiler :variable |
+           compiler op: $B a: 0 b: self.height - 1 - variable slot pushing: 0
+         ]
 
   /// The superclass stays on the stack, under the class, while the methods
   /// are made: it is their variable `super`.
   class: e :: ClassExpr -> Compiler =>
-    e parent ifNil: [
-      ^self op: $C constant: e name lexeme for: e name pushing: 1 |> methods: e methods
-    ]
+    e parent
+      ifNil: [^self op: $C constant: e name lexeme for: e name pushing: 1 |> methods: e methods]
     {expression, parent} := e parent
     inherited := Variable slot: self.height storage: #fixed
     self expression: expression
@@ -295,8 +293,7 @@ sealed typed Value subclass: Compiler
     methods
       inject: self
       into: [:compiler :m |
-        compiler function: m base: #(this)
-          |> op: $M constant: m name lexeme for: m name pushing: -1
+        compiler function: m base: #(this) |> op: $M constant: m name lexeme for: m name pushing: -1
       ]
 
   // === Variables ===
@@ -315,9 +312,8 @@ sealed typed Value subclass: Compiler
   /// Give the variable at `index` the value on the top of the stack.
   set: index :: Integer named: name :: Token -> Compiler =>
     own := self.variables size
-    index < own ifFalse: [
-      ^self capturing: index - own named: name |> op: $W captured: index - own pushing: 0
-    ]
+    index < own
+      ifFalse: [^self capturing: index - own named: name |> op: $W captured: index - own pushing: 0]
     variable := self.variables at: index + 1
     op := variable storage =:= #shared ifTrue: [$S] ifFalse: [$s]
     self op: op a: 0 b: self.height - 1 - variable slot pushing: 0
@@ -326,9 +322,8 @@ sealed typed Value subclass: Compiler
   /// cell, the cell.
   capture: index :: Integer named: name :: Token -> Compiler =>
     own := self.variables size
-    index < own ifFalse: [
-      ^self capturing: index - own named: name |> op: $u captured: index - own pushing: 1
-    ]
+    index < own
+      ifFalse: [^self capturing: index - own named: name |> op: $u captured: index - own pushing: 1]
     self op: $l a: 0 b: self.height - 1 - (self.variables at: index + 1) slot pushing: 1
 
   /// Make sure that this function captures the variable at `index` of those
@@ -341,24 +336,22 @@ sealed typed Value subclass: Compiler
       ifFalse: [added]
 
   // === Instructions ===
-  op: op :: Integer pushing: count :: Integer -> Compiler => self op: op a: 0 b: 0 pushing: count
+  op: op :: Integer pushing: count :: Integer -> Compiler =>
+    self op: op a: 0 b: 0 pushing: count
 
   /// Add an instruction. The stack is `count` values higher after it, or
   /// lower if `count` is negative. A line that does not fit in `b` becomes
   /// the last that does.
-  op: op :: Integer
-      a: a :: Integer
-      b: b :: Integer
-      pushing: count :: Integer -> Compiler =>
-    self withCode: <<(self.code)/binary, op, a, (b min: 65535):16>> |> withHeight: self.height + count
+  op: op :: Integer a: a :: Integer b: b :: Integer pushing: count :: Integer -> Compiler =>
+    self withCode: <<(self.code)/binary, op, a, (b min: 65535):16>>
+      |> withHeight: self.height + count
 
   /// Add an instruction about a new constant, which `token` is in the source.
   op: op :: Integer
       constant: value :: Constant
       for: token :: Token
       pushing: count :: Integer -> Compiler =>
-    self constant: value for: token
-      |> op: op a: self.constants size b: token line pushing: count
+    self constant: value for: token |> op: op a: self.constants size b: token line pushing: count
 
   op: op :: Integer captured: index :: Integer pushing: count :: Integer -> Compiler =>
     self op: op a: 0 b: (self.captured indexOf: index) - 1 pushing: count
@@ -378,17 +371,16 @@ sealed typed Value subclass: Compiler
       ifTrue: [added problem: "Too many constants in one chunk." at: token]
       ifFalse: [added]
 
-  append: code :: Binary -> Compiler => self withCode: <<(self.code)/binary, code/binary>>
+  append: code :: Binary -> Compiler =>
+    self withCode: <<(self.code)/binary, code/binary>>
 
   /// A compiler for a part of this function that starts with `height` values
   /// on the stack.
-  part: height :: Integer -> Compiler => self withCode: <<>> |> withHeight: height
+  part: height :: Integer -> Compiler =>
+    self withCode: <<>> |> withHeight: height
 
   /// How many instructions there are.
   size -> Integer => self.code size div: 4
 
   problem: message :: String at: token :: Token -> Compiler =>
     self withProblems: #((LoxError at: token message: message) | self.problems)
-
-  /// The longest jump, in instructions.
-  class farthest -> Integer => 65535

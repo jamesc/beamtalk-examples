@@ -60,8 +60,10 @@ sealed typed Value subclass: Interpreter
 
   if: s :: IfStmt in: environment :: Environment -> Completion =>
     (Operators isTrue: (self evaluate: s condition in: environment))
-      ifTrue: [^self execute: s thenBranch in: environment]
-    s elseBranch ifNil: [#done] ifNotNil: [:branch | self execute: branch in: environment]
+      ifTrue: [self execute: s thenBranch in: environment]
+      ifFalse: [
+        s elseBranch ifNil: [#done] ifNotNil: [:branch | self execute: branch in: environment]
+      ]
 
   while: s :: WhileStmt in: environment :: Environment -> Completion =>
     (Operators isTrue: (self evaluate: s condition in: environment)) ifFalse: [^#done]
@@ -76,16 +78,23 @@ sealed typed Value subclass: Interpreter
 
   /// The environment with the variable `d` defines.
   define: d :: DefineLocalStmt in: environment :: Environment -> Environment =>
-    d recursive ifFalse: [
-      ^#((self store: (self evaluate: d value in: environment) as: d storage) | environment)
-    ]
-    // Nothing reads the variable of a #fixed function from inside it.
+    d recursive
+      ifTrue: [self defineRecursive: d in: environment]
+      ifFalse: [
+        #((self store: (self evaluate: d value in: environment) as: d storage) | environment)
+      ]
+
+  /// A function or class can use its own name, so its variable is there
+  /// before it is made: a cell, or nothing much if it does not.
+  defineRecursive: d :: DefineLocalStmt in: environment :: Environment -> Environment =>
     d storage =:= #fixed
-      ifTrue: [^#((self evaluate: d value in: #(nil | environment)) | environment)]
-    cell :: LoxCell(LoxValue) := LoxCell holding: nil
-    inside := #(cell | environment)
-    cell put: (self evaluate: d value in: inside)
-    inside
+      ifTrue: [#((self evaluate: d value in: #(nil | environment)) | environment)]
+      ifFalse: [
+        cell :: LoxCell(LoxValue) := LoxCell holding: nil
+        inside := #(cell | environment)
+        cell put: (self evaluate: d value in: inside)
+        inside
+      ]
 
   /// `value` as the environment holds it: in a cell, if something assigns
   /// the variable.
@@ -140,7 +149,7 @@ sealed typed Value subclass: Interpreter
 
   setGlobal: e :: SetGlobalExpr in: environment :: Environment -> LoxValue =>
     value := self evaluate: e value in: environment
-    e cell getOr: [^self undefined: e name]
+    e cell getOr: [self undefined: e name]
     e cell put: value
 
   undefined: name :: Token -> Never =>
@@ -202,7 +211,8 @@ sealed typed Value subclass: Interpreter
       f :: LoxFunction ->
         self run: f with: e arguments onto: f environment in: environment at: e paren;
       c :: LoxClass -> self instantiate: c arguments: e in: environment;
-      m :: LoxBoundMethod -> self invoke: (self function: m method) on: m receiver arguments: e in: environment;
+      m :: LoxBoundMethod ->
+        self invoke: (self function: m method) on: m receiver arguments: e in: environment;
       n :: LoxNative -> self native: n arguments: e in: environment;
       _ -> self notCallable: e in: environment
     ]
@@ -229,7 +239,9 @@ sealed typed Value subclass: Interpreter
         self check: e arguments size against: 0 at: e paren
         instance
       ]
-      ifNotNil: [:init | self invoke: (self function: init) on: instance arguments: e in: environment]
+      ifNotNil: [:init |
+        self invoke: (self function: init) on: instance arguments: e in: environment
+      ]
 
   native: n :: LoxNative arguments: e :: CallExpr in: environment :: Environment -> LoxValue =>
     arguments := self push: e arguments onto: #() in: environment
@@ -321,9 +333,9 @@ sealed typed Value subclass: Interpreter
 
   method: name :: Token of: loxClass :: LoxClass -> LoxFunction =>
     method := loxClass methodAt: name lexeme
-    self function: (method ifNil: [
-      LoxRuntimeError line: name line message: "Undefined property '{name lexeme}'."
-    ])
+    self function: (method
+      ifNil: [LoxRuntimeError line: name line message: "Undefined property '{name lexeme}'."]
+    )
 
   /// A method of a class this interpreter made, which has no other kind.
   function: method :: LoxCode -> LoxFunction =>

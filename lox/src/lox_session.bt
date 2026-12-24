@@ -24,7 +24,8 @@ typed Actor subclass: LoxSession
   class onConsole: engine :: EngineName -> LoxSession =>
     self spawnWith: #{#engine => engine, #toConsole => true}
 
-  class with: engine :: EngineName -> LoxSession => self spawnWith: #{#engine => engine}
+  class with: engine :: EngineName -> LoxSession =>
+    self spawnWith: #{#engine => engine}
 
   initialize -> Nil =>
     LoxNative all do: [:native | (LoxCell global: native name) put: native]

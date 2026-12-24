@@ -10,7 +10,8 @@ sealed typed Value subclass: Frame
   /// How many calls are around this one.
   field: depth :: Integer = 0
 
-  class script: chunk :: Chunk -> Frame => Frame chunk: chunk captured: {} depth: 0
+  class script: chunk :: Chunk -> Frame =>
+    Frame chunk: chunk captured: {} depth: 0
 
   /// The frame of a call to `closure` from this one.
   calling: closure :: LoxClosure -> Frame =>

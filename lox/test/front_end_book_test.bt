@@ -26,7 +26,8 @@ typed TestCase subclass: FrontEndBookTest
     value := (Interpreter printing: [:_line | nil]) evaluate: tree in: #()
     self assert: #(Operators display: value) equals: (self linesExpectedBy: path)
 
-  read: path :: String -> String => (File readAll: "upstream/test/" ++ path) unwrap
+  read: path :: String -> String =>
+    (File readAll: "upstream/test/" ++ path) unwrap
 
   linesExpectedBy: path :: String -> List(String) =>
     (Expectation of: (self read: path)) output
