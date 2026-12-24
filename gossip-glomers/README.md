@@ -201,7 +201,24 @@ A run that Maelstrom calls invalid fails the night outright.
 
 ### Run-to-run variance
 
-VARIANCE
+Six runs on one 4-core container (Xeon 2.3 GHz, OTP 28, Beamtalk
+`0.10.0-edge+10eb175`, 2026-12-24). No run compared with any other goes over a
+threshold.
+
+| Row | Metric | Range over 6 runs | Spread (% of median) |
+|---|---|---|--:|
+| 3d | messages per op between servers | 5.63–5.73 | 2% |
+| 3d | median / p99 / max | 193–196 / 272–296 / 324–364 ms | 2% / 8% / 12% |
+| 3e | messages per op between servers | 1.94–2.08 | 7% |
+| 3e | median / p99 / max | 466–526 / 832–876 / 891–976 ms | 12% / 5% / 9% |
+| 5c | messages per op, all / between servers | 3.35–3.47 / 1.15–1.29 | 4% / 11% |
+| 5c | send median / p99 / max | 0.66–0.88 / 3.3–4.5 / 17–56 ms | 30% / 34% / 130% |
+| 5c | poll median / p99 / max | 0.88–1.09 / 3.5–6.4 / 101–152 ms | 23% / 64% / 36% |
+| 6c | messages per op between servers | 1.50–1.52 | 1% |
+| 6c | median / p99 / max | 0.40–0.59 / 1.9–3.1 / 18–44 ms | 43% / 54% / 85% |
+
+This is one machine. GitHub's shared runners differ from each other, which
+is what the second measurement is for.
 
 ## The node library
 

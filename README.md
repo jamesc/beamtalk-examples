@@ -50,7 +50,9 @@ Each package's README says how to run it.
 [`ci.yml`](.github/workflows/ci.yml) builds and tests every package with
 `--warnings-as-errors` on each push and pull request, and once a day, against
 the latest edge toolchain. It also runs the
-[Gossip Glomers](gossip-glomers/) challenges under Maelstrom. The Beamtalk acceptance gate
+[Gossip Glomers](gossip-glomers/) challenges under Maelstrom.
+[`bench.yml`](.github/workflows/bench.yml) runs their
+[benchmark](gossip-glomers/README.md#benchmark) once a night. The Beamtalk acceptance gate
 ([beamtalk-uat](https://github.com/jamesc/beamtalk-uat)) also runs these
 packages as a downstream canary (J9), against whatever toolchain the gate tests,
 so a regression turns the gate red and files a bug.
