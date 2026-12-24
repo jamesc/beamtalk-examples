@@ -20,7 +20,7 @@ sealed typed Object subclass: Parser
 
   /// The statements of a whole program.
   class parse: tokens :: List(Token) -> List(Stmt) =>
-    {statements, _} := self declarations: tokens until: #eof
+    {statements, _} := self declarations: tokens until: #eof after: #()
     statements
 
   /// The one expression `tokens` hold.
@@ -32,12 +32,17 @@ sealed typed Object subclass: Parser
   // === Declarations ===
 
   /// Declarations up to `end`, which is not read, or the end of the source.
-  class declarations: tokens :: List(Token) until: end :: TokenType -> Parsed(List(Stmt)) =>
+  /// `before` has those already read, last first.
+  class declarations: tokens :: List(Token)
+      until: end :: TokenType
+      after: before :: List(Stmt) -> Parsed(List(Stmt)) =>
     type := tokens first type
-    (type =:= end or: [type =:= #eof]) ifTrue: [^{#(), tokens}]
-    {statement, afterFirst} := self declaration: tokens
-    {statements, rest} := self declarations: afterFirst until: end
-    {#(statement | statements), rest}
+    (type =:= end or: [type =:= #eof])
+      ifTrue: [{before reversed, tokens}]
+      ifFalse: [
+        {statement, rest} := self declaration: tokens
+        self declarations: rest until: end after: #(statement | before)
+      ]
 
   class declaration: tokens :: List(Token) -> Parsed(Stmt) =>
     [
@@ -149,7 +154,7 @@ sealed typed Object subclass: Parser
   /// The statements of a block whose opening brace has been read, and the
   /// tokens after its closing brace.
   class blockBody: tokens :: List(Token) -> Parsed(List(Stmt)) =>
-    {statements, end} := self declarations: tokens until: #rightBrace
+    {statements, end} := self declarations: tokens until: #rightBrace after: #()
     {_, rest} := self expect: #rightBrace from: end message: "Expect '}' after block."
     {statements, rest}
 

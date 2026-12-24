@@ -19,5 +19,3 @@ sealed typed Value subclass: LoxOutcome
   /// The program has mistakes, so it was not run.
   class rejected: problems :: List(LoxError) -> LoxOutcome =>
     LoxOutcome new withErrors: (problems collect: [:problem | problem report]) |> withExitCode: 65
-
-  isOk -> Boolean => self.exitCode =:= 0

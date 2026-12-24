@@ -18,8 +18,11 @@ sealed typed Value subclass: Interpreter
   /// Takes each line the program prints.
   field: print :: Block(String, Object)
 
+  /// How many Lox calls are around what this interpreter runs.
+  field: depth :: Integer
+
   class printing: print :: Block(String, Object) -> Interpreter =>
-    Interpreter print: print
+    Interpreter print: print depth: 0
 
   /// Run a whole program. A mistake in it raises a `LoxRuntimeError`.
   run: program :: List(Stmt) -> Completion => self executeAll: program in: #()
@@ -57,8 +60,10 @@ sealed typed Value subclass: Interpreter
 
   if: s :: IfStmt in: environment :: Environment -> Completion =>
     (Operators isTrue: (self evaluate: s condition in: environment))
-      ifTrue: [^self execute: s thenBranch in: environment]
-    s elseBranch ifNil: [#done] ifNotNil: [:branch | self execute: branch in: environment]
+      ifTrue: [self execute: s thenBranch in: environment]
+      ifFalse: [
+        s elseBranch ifNil: [#done] ifNotNil: [:branch | self execute: branch in: environment]
+      ]
 
   while: s :: WhileStmt in: environment :: Environment -> Completion =>
     (Operators isTrue: (self evaluate: s condition in: environment)) ifFalse: [^#done]
@@ -73,16 +78,23 @@ sealed typed Value subclass: Interpreter
 
   /// The environment with the variable `d` defines.
   define: d :: DefineLocalStmt in: environment :: Environment -> Environment =>
-    d recursive ifFalse: [
-      ^#((self store: (self evaluate: d value in: environment) as: d storage) | environment)
-    ]
-    // Nothing reads the variable of a #fixed function from inside it.
+    d recursive
+      ifTrue: [self defineRecursive: d in: environment]
+      ifFalse: [
+        #((self store: (self evaluate: d value in: environment) as: d storage) | environment)
+      ]
+
+  /// A function or class can use its own name, so its variable is there
+  /// before it is made: a cell, or a mere place if it does not.
+  defineRecursive: d :: DefineLocalStmt in: environment :: Environment -> Environment =>
     d storage =:= #fixed
-      ifTrue: [^#((self evaluate: d value in: #(nil | environment)) | environment)]
-    cell :: LoxCell(LoxValue) := LoxCell holding: nil
-    inside := #(cell | environment)
-    cell put: (self evaluate: d value in: inside)
-    inside
+      ifTrue: [#((self evaluate: d value in: #(nil | environment)) | environment)]
+      ifFalse: [
+        cell :: LoxCell(LoxValue) := LoxCell holding: nil
+        inside := #(cell | environment)
+        cell put: (self evaluate: d value in: inside)
+        inside
+      ]
 
   /// `value` as the environment holds it: in a cell, if something assigns
   /// the variable.
@@ -137,7 +149,7 @@ sealed typed Value subclass: Interpreter
 
   setGlobal: e :: SetGlobalExpr in: environment :: Environment -> LoxValue =>
     value := self evaluate: e value in: environment
-    e cell getOr: [^self undefined: e name]
+    e cell getOr: [self undefined: e name]
     e cell put: value
 
   undefined: name :: Token -> Never =>
@@ -247,13 +259,21 @@ sealed typed Value subclass: Interpreter
     inside := code hasCells
       ifTrue: [self cells: code parameters reversed in: frame]
       ifFalse: [frame]
-    completion := self executeAll: code body in: inside
+    completion := (self deeperAt: paren) executeAll: code body in: inside
     // An initializer answers its instance, also when it returns early.
     code kind =:= #initializer ifTrue: [^self local: 0 in: outer]
     completion match: [
       returned :: Returned -> returned value;
       _ -> nil
     ]
+
+  /// The interpreter for a call from this one. The BEAM's stack grows until
+  /// the memory is full, so there is a limit here to end a recursion that
+  /// does not end itself.
+  deeperAt: paren :: Token -> Interpreter =>
+    self.depth =:= LoxRuntimeError deepestCall
+      ifTrue: [LoxRuntimeError line: paren line message: "Stack overflow."]
+    self withDepth: self.depth + 1
 
   /// `outer` with the values of `arguments` on it, the last one innermost.
   push: arguments :: List(Expr)

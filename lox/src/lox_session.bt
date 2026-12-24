@@ -41,4 +41,4 @@ typed Actor subclass: LoxSession
       (Interpreter printing: print) run: program
       LoxOutcome new
     ] on: LoxRuntimeError do: [:e | LoxOutcome new withErrors: e report lines |> withExitCode: 70]
-    outcome withOutput: printed get reversed
+    outcome withOutput: printed take reversed

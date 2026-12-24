@@ -68,6 +68,9 @@ typed TestCase subclass: BookTest
 
   testWhile -> Nil => self checkDirectory: "while"
 
+  // The book has this one for bytecode only, but there is a limit here too.
+  testStackOverflow -> Nil => self checkAll: #("limit/stack_overflow.lox")
+
   // The files outside any directory.
   testTopLevel -> Nil =>
     self checkAll: #("empty_file.lox", "precedence.lox", "unexpected_character.lox")
@@ -93,8 +96,8 @@ typed TestCase subclass: BookTest
     self assert: #(Operators display: value) equals: (self linesExpectedBy: path)
 
   // Every directory of the suite is tested above, except two: `benchmark`,
-  // and `limit`, which the book's own runner skips for its tree-walker too.
-  // Its programs exceed limits that only the bytecode of the book has.
+  // and the rest of `limit`, which the book's own runner skips for its
+  // tree-walker too. It is about limits that only the book's bytecode has.
   testNothingLeftOut -> Nil =>
     names := (File listDirectory: self root) unwrap
     self assert: (names reject: [:name | name endsWith: ".lox"]) size equals: 30

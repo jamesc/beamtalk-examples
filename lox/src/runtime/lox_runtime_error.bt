@@ -17,6 +17,9 @@ typed Error subclass: LoxRuntimeError
   class line: line :: Integer message: message :: String -> Never =>
     self signal: message reason: line
 
+  /// How deep calls can nest before "Stack overflow.".
+  class deepestCall -> Integer => 10000
+
   line -> Integer =>
     line :: Integer := self reason
     line

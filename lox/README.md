@@ -29,11 +29,12 @@ The whole language of the book, and these of its tests, unmodified:
 |---|---|---:|---:|
 | `scanning/`: the tokens of a file | 4 | 6 | 6 |
 | `expressions/`: an expression as a tree, and its value | 5 to 7 | 2 | 2 |
-| everything else but the next row | 8 to 13 | 240 | 240 |
-| `limit/`: more variables, constants or calls than bytecode has room for | 14 to 30 | 6 | not run |
+| everything else but the next row | 8 to 13 | 241 | 241 |
+| `limit/`: more variables or constants than bytecode has room for | 14 to 30 | 5 | not run |
 
-The book's own runner skips `limit/` for its tree-walker as well, and
-`number/nan_equality.lox` besides, which passes here.
+The book's own runner skips `limit/` for its tree-walker as well, and two
+programs besides that pass here: `number/nan_equality.lox`, and
+`limit/stack_overflow.lox`, since calls can nest 10,000 deep and no deeper.
 
 [`test/book_test.bt`](test/book_test.bt) runs them in `beamtalk test`, one
 test method for each directory. It reads what a program should do from the
@@ -179,6 +180,10 @@ Writing this found these in Beamtalk, all reported in BT-6532:
   does not match, where a tag comparison takes a few. The interpreter's two
   central methods are such matches. Counting the arms `fib` goes through, that
   is some 40% of its time.
+- **An early return can cost a throw.** `(self test: x) ifTrue: [^self other: x]`
+  is compiled to an exception, which is slower the deeper the stack is, and
+  makes the send no tail call. It made the scanner and the parser quadratic
+  until they did without it.
 - **One-line methods of the standard library on Erlang functions cost 60 ns
   extra**, `ProcessDictionary at:` for one, which is every assigned variable.
 - **`0.0 negated` answers `0.0`**, not `-0.0`.
