@@ -240,9 +240,10 @@ the list down to it.
 
 **Against each other.** In the book the bytecode is far ahead of the tree. Here
 it is about a third faster at best, in `binary_trees`, `fib` and `zoo`, and
-level where a program mostly looks up methods, reads fields and makes instances, for which
-the two share the code. A step through the tree is a `match:` on the class of
-a node, and that is about as cheap for the BEAM as decoding an instruction.
+level where a program mostly looks up methods, reads fields and makes
+instances, for which the two share the code. A step through the tree is a
+`match:` on the class of a node, and that is about as cheap for the BEAM as
+decoding an instruction.
 
 `string_equality` runs on the tree-walker only: it has more than 256 constants
 in one function. The virtual machine could use a constant twice, but one of the
@@ -261,15 +262,16 @@ Fixed since:
   arm that does not match. The tree-walker's two central methods are such
   matches, and it is 1.4 to 2 times as fast since: `fib` went from 111 seconds
   to 65.
+- **An early return could cost a throw** (BT-7107).
+  `(self test: x) ifTrue: [^self other: x]` was compiled to an exception, which
+  is slower the deeper the stack is, and made the send no tail call. The parser
+  was quadratic: 8000 declarations and as many blocks took it 1.8 seconds, and
+  now 0.04.
 - **A union as a block parameter's type needs parentheses**, and without them
   the compiler reported some 20 errors, none of which said so (BT-7098).
 
 Open when this was written:
 
-- **An early return can cost a throw** (BT-7107).
-  `(self test: x) ifTrue: [^self other: x]` is compiled to an exception, which is slower the deeper the stack
-  is, and makes the send no tail call. It made the scanner and the parser
-  quadratic until they did without it.
 - **Binary patterns are tried one after the other** (BT-7110), 11 ns each. The
   scanner is written that way, and the virtual machine avoids it.
 - **A class that does not conform to a protocol is not reported** (BT-7111)

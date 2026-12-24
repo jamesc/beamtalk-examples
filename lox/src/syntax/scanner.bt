@@ -70,11 +70,9 @@ sealed typed Value subclass: Scanner
 
   /// Read what is not punctuation: `source` starts with the byte `c`.
   wordOrNumber: source :: Binary startingWith: c :: Integer -> Scanner =>
-    // Not `ifTrue: [^self number: source]`: that is a throw, so each word would
-    // leave a frame on the stack, and take longer for it (BT-7107).
-    (self isDigit: c)
-      ifTrue: [self number: source]
-      ifFalse: [(self isLetter: c) ifTrue: [self word: source] ifFalse: [self unexpected: source]]
+    (self isDigit: c) ifTrue: [^self number: source]
+    (self isLetter: c) ifTrue: [^self word: source]
+    self unexpected: source
 
   /// A number: digits, then a fraction if a digit follows the dot.
   number: source :: Binary -> Scanner =>
@@ -97,13 +95,10 @@ sealed typed Value subclass: Scanner
   /// A string, whose opening quote has been read. It may span lines.
   string: source :: Binary -> Scanner =>
     end := source indexOf: """"
-    end
-      ifNil: [(self skipLines: source) problem: "Unterminated string." |> scan: <<>>]
-      ifNotNil: [:quote |
-        {text, rest} := self split: source at: quote - 1
-        (self skipLines: text) add: #string lexeme: """{text}""" literal: text
-          |> scan: (rest part: 1 size: rest size - 1)
-      ]
+    end isNil ifTrue: [^(self skipLines: source) problem: "Unterminated string." |> scan: <<>>]
+    {text, rest} := self split: source at: end - 1
+    (self skipLines: text) add: #string lexeme: """{text}""" literal: text
+      |> scan: (rest part: 1 size: rest size - 1)
 
   /// A character no token starts with. It is skipped.
   unexpected: source :: Binary -> Scanner =>

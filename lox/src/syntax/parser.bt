@@ -37,12 +37,9 @@ sealed typed Object subclass: Parser
       until: end :: TokenType
       after: before :: List(Stmt) -> Parsed(List(Stmt)) =>
     type := tokens first type
-    (type =:= end or: [type =:= #eof])
-      ifTrue: [{before reversed, tokens}]
-      ifFalse: [
-        {statement, rest} := self declaration: tokens
-        self declarations: rest until: end after: #(statement | before)
-      ]
+    (type =:= end or: [type =:= #eof]) ifTrue: [^{before reversed, tokens}]
+    {statement, rest} := self declaration: tokens
+    self declarations: rest until: end after: #(statement | before)
 
   class declaration: tokens :: List(Token) -> Parsed(Stmt) =>
     [
