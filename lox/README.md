@@ -216,30 +216,31 @@ them themselves:
 
 | Benchmark | Tree-walker | The book's, in Java | Virtual machine | The book's, in C |
 |---|---:|---:|---:|---:|
-| `fib`: `fib(35)`, 30 million calls | 65 | 4.1 | 51 | 0.89 |
-| `binary_trees` | 143 | 8.0 | 105 | 3.0 |
-| `zoo` | 26 | 4.9 | 20 | 0.31 |
-| `method_call` | 15 | 2.0 | 14 | 0.18 |
-| `invocation` | 22 | 1.7 | 22 | 0.26 |
-| `properties` | 43 | 4.9 | 48 | 0.42 |
-| `instantiation` | 61 | 1.7 | 65 | 0.49 |
+| `fib`: `fib(35)`, 30 million calls | 61 | 4.1 | 47 | 0.89 |
+| `binary_trees` | 138 | 8.0 | 104 | 3.0 |
+| `zoo` | 25 | 4.9 | 22 | 0.31 |
+| `method_call` | 15 | 2.0 | 11 | 0.18 |
+| `invocation` | 21 | 1.7 | 23 | 0.26 |
+| `properties` | 42 | 4.9 | 38 | 0.42 |
+| `instantiation` | 59 | 1.7 | 61 | 0.49 |
 
-One program ran at a time, on a virtual machine with 4 cores: Beamtalk's edge
-build d68d868 on Erlang/OTP 28, OpenJDK 21, and gcc 13 with `-O3`, both from
-the commit in [`upstream/README.md`](upstream/README.md). The book's are the
-middle one of three runs, those here a single run. The same program can take
-half as long again in another run, so small differences mean nothing. The
-benchmarks are not part of `beamtalk test`.
+Each is the middle one of three runs. One program ran at a time, on a virtual
+machine with 4 cores: Beamtalk's edge build 30186c0 on Erlang/OTP 28 with
+`--optimize`, which `./run` always uses, OpenJDK 21, and gcc 13 with `-O3`. The
+book's programs are from the commit in
+[`upstream/README.md`](upstream/README.md). A run can take a third longer than
+another, so small differences mean nothing. The benchmarks are not part of
+`beamtalk test`.
 
-**Against the book.** The tree-walker takes 5 to 36 times as long as the one in
-Java, and the virtual machine 35 to 131 times as long as the one in C. The C
+**Against the book.** The tree-walker takes 5 to 35 times as long as the one in
+Java, and the virtual machine 35 to 124 times as long as the one in C. The C
 program is machine code that writes a flat array in place. Here an interpreter
 runs on the BEAM, which is a virtual machine itself, and its data cannot
 change: each push makes a new list cell, and setting a local variable copies
-the list down to it.
+the list down to it. The next section tells how much of the gap that is.
 
 **Against each other.** In the book the bytecode is far ahead of the tree. Here
-it is about a third faster at best, in `binary_trees`, `fib` and `zoo`, and
+it is 1.4 times as fast at best, in `method_call`, `binary_trees` and `fib`, and
 level where a program mostly looks up methods, reads fields and makes
 instances, for which the two share the code. A step through the tree is a
 `match:` on the class of a node, and that is about as cheap for the BEAM as
@@ -252,48 +253,66 @@ C program refuses the benchmark too.
 
 ### The same design in Erlang
 
-[`comparison/`](comparison/) helps to tell what the BEAM and the design cost
-from what Beamtalk costs. It is not part of the package, its tests or CI.
+How much of the gap is the BEAM's and the design's, and how much is Beamtalk's?
+[`comparison/lox_fib.erl`](comparison/lox_fib.erl) has what both interpreters
+need for `fib(35)`, in plain Erlang and with the same design: maps for the
+objects, the process dictionary for the variables that change, the same checks
+and the same bytecode. In seconds, on the same machine:
 
-- [`lox_fib.erl`](comparison/lox_fib.erl) has what both interpreters need for
-  `fib(35)`, in plain Erlang and with the same design: maps for the objects, the
-  process dictionary for the variables that change, the same checks and the
-  same bytecode. It prints the seconds each takes, and those of `fib` without
-  an interpreter. Run it with nothing else on the machine, next to
-  `./run upstream/test/benchmark/fib.lox` with and without `--walker`:
+| `fib(35)` | Beamtalk | Erlang | The book's |
+|---|---:|---:|---:|
+| Tree-walker | 61 | 9.1 | 4.1 (Java) |
+| Virtual machine | 47 | 9.6 | 0.89 (C) |
+| No interpreter | | 0.29 | |
 
-  ```bash
-  cd comparison && erlc -o /tmp lox_fib.erl && erl -noshell -pa /tmp -s lox_fib main -s init stop
-  ```
+The Erlang times are the middle ones of eight runs, of which most were within
+10%, and one took almost twice as long. So for `fib`
 
-- [`StepTimes`](comparison/src/step_times.bt) times the steps the interpreters
-  are made of, in Beamtalk:
+- the BEAM and the design cost a factor of 2 against Java and 11 against C,
+- and Beamtalk another 5 to 7.
 
-  ```bash
-  beamtalk -C comparison run --optimize StepTimes main:
-  ```
+That last factor has no single cause that we found: it is spread over many
+small steps, like the 80 ns to read a variable from its `LoxCell`, or the 30 ns
+that `on: Error do:` adds to an addition. `StepTimes` measures them.
 
-The Erlang is one module, which its compiler can optimize as a whole, where
-Beamtalk has a class for each kind of thing. It cannot run other programs than
-`fib`, so what it says holds for calls, arithmetic and comparisons only.
+Two things to keep in mind: the Erlang is one module, which its compiler can
+optimize as a whole, where Beamtalk has a class for each kind of thing. And it
+runs nothing but `fib`, so this holds for calls, arithmetic and comparisons
+only.
+
+The comparison is not part of the package, its tests or CI. To run it, with
+nothing else on the machine:
+
+```bash
+./run --walker upstream/test/benchmark/fib.lox
+./run upstream/test/benchmark/fib.lox
+beamtalk -C comparison run --optimize StepTimes main:
+cd comparison && erlc lox_fib.erl && erl -noshell -s lox_fib main -s init stop
+```
 
 ## Issues found
 
 Writing this found these in Beamtalk, reported while version 0.10.0 was made.
-Fixed since:
+Fixed for 0.10.0, all of them in the edge build 30186c0:
 
 - **Compile time exploded with a recursive type in a message to an actor**
   (BT-7101). Passing the syntax tree to `Resolver`, one send, took most of the
   time of a build: a clean one went from about 40 seconds to 5.
 - **A `match:` over sealed classes was slow** (BT-7097): 80 to 100 ns for each
   arm that does not match. The tree-walker's two central methods are such
-  matches, and it is 1.4 to 2 times as fast since: `fib` went from 111 seconds
-  to 65.
+  matches, and the fix alone made it 1.4 to 2 times as fast: `fib` went from
+  111 seconds to 65, in one run each of the edge builds 88071b4 and d68d868.
 - **An early return could cost a throw** (BT-7107).
   `(self test: x) ifTrue: [^self other: x]` was compiled to an exception, which
-  is slower the deeper the stack is, and made the send no tail call. The parser
-  was quadratic: 8000 declarations and as many blocks took it 1.8 seconds, and
-  now 0.04.
+  is slower the deeper the stack is, and made the send no tail call. That made
+  the parser quadratic. For 8000 times
+  `var a = b + c; { var s = 1; print s; }` it took 1.8 seconds with the edge
+  build 0883bec, and takes 0.05 with 30186c0, on the machine of the benchmarks.
+- **A class that does not conform to a protocol was not reported** (BT-7111)
+  where the package's own protocol is asked for, as `LoxEngine` is.
+- **`0.0 negated` answered `0.0`**, not `-0.0` (BT-7102).
+- **`"123" asFloat` raised "invalid argument"** without a word about the
+  decimal point it wanted (BT-7102). It answers `123.0` now.
 - **A union as a block parameter's type needs parentheses**, and without them
   the compiler reported some 20 errors, none of which said so (BT-7098).
 
@@ -301,11 +320,6 @@ Open when this was written:
 
 - **Binary patterns are tried one after the other** (BT-7110), 11 ns each. The
   scanner is written that way, and the virtual machine avoids it.
-- **A class that does not conform to a protocol is not reported** (BT-7111)
-  where the package's own protocol is asked for, as `LoxEngine` is.
 - **One-line methods of the standard library on Erlang functions cost 60 ns
   extra** (BT-4986), `ProcessDictionary at:` for one, which is every assigned
   variable.
-- **`0.0 negated` answers `0.0`**, not `-0.0` (BT-7102).
-- **`"123" asFloat` raises "invalid argument"** without a word about the
-  decimal point it wants (BT-7102).

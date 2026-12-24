@@ -37,6 +37,7 @@ lox/
 ## Rules for this package
 
 - No Erlang FFI: the implementation uses the standard library only.
+  `comparison/lox_fib.erl` is a benchmark of its own, not a part of the package.
 - No code from the book's own interpreters, and none of its text.
 - Don't edit `upstream/`. To update it, copy the `.lox` files of a newer
   upstream commit and change the commit in `upstream/README.md`.

@@ -81,9 +81,7 @@ sealed typed Value subclass: Scanner
     hasFraction := fraction > (whole + 1) and: [(source byteAt: whole) =:= 46]
     {text, rest} := self split: source at: (hasFraction ifTrue: [fraction] ifFalse: [whole])
     // A number too large for a float is infinite.
-    value := [hasFraction ifTrue: [text asFloat] ifFalse: [text asInteger asFloat]]
-      on: Error
-      do: [:_e | #infinity]
+    value := [text asFloat] on: Error do: [:_e | #infinity]
     (self add: #number lexeme: text literal: value) scan: rest
 
   /// An identifier or a keyword.
