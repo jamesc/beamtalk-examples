@@ -143,7 +143,29 @@ Nothing removes a cell when the last closure that has it is gone: that is
 work for a garbage collector, and Lox programs run here until they end. A
 program that makes instances for hours would grow without bound.
 
-BENCH
+## Benchmarks
+
+The book's benchmarks ([`upstream/test/benchmark/`](upstream/test/benchmark/)),
+in seconds as the programs measure them themselves, or until stopped. One run
+of each, three at a time, on a virtual machine with 4 cores (Erlang/OTP 28).
+They are not part of `beamtalk test`.
+
+| Benchmark | Time |
+|---|---:|
+| `fib`: `fib(35)`, 30 million calls | 133 |
+| `binary_trees` | 228 |
+| `instantiation` | 85 |
+| `properties` | 66 |
+| `zoo` | 47 |
+| `invocation` | 28 |
+| `method_call` | 27 |
+| `zoo_batch`: batches of 60,000 calls in 10 s | 38 batches |
+| `string_equality` | 212 |
+| `equality`, `trees` | over 300 |
+
+They were written for an interpreter in C, and show it here: a call takes about
+4 µs. The most expensive single thing is not Lox's but the `match:` that finds
+the kind of a node, see below.
 
 ## Issues found
 
@@ -154,8 +176,9 @@ Writing this found these in Beamtalk, all reported in BT-6532:
   this package needs to build. With 6 classes in the union it is 9 s, with 8
   more than 50 s.
 - **A `match:` over sealed classes is slow**: 80 to 100 ns for each arm that
-  does not match, where a tag comparison takes a few. It is most of the time
-  the interpreter needs, whose two central methods are such matches.
+  does not match, where a tag comparison takes a few. The interpreter's two
+  central methods are such matches. Counting the arms `fib` goes through, that
+  is some 40% of its time.
 - **One-line methods of the standard library on Erlang functions cost 60 ns
   extra**, `ProcessDictionary at:` for one, which is every assigned variable.
 - **`0.0 negated` answers `0.0`**, not `-0.0`.
