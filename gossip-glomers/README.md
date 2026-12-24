@@ -186,7 +186,10 @@ the last passing night's.
 
 A metric **over its threshold** is measured again on a fresh runner, and the
 night fails only if it is over both times. One that was not confirmed keeps its
-old baseline figure. A rise has to pass both the percentage and the floor:
+old baseline figure. The gate catches a step, not a creep: a passing night
+becomes the next baseline, so a slowdown that stays under the threshold each
+night never alerts. Compare the artifacts over the weeks to see one. A rise
+has to pass both the percentage and the floor:
 
 | Metric | Rows | Over when |
 |---|---|---|

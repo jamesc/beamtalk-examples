@@ -61,7 +61,7 @@ jobs:
           # Newest unexpired artifact of that name from a run on this branch.
           run_id=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" \
             -f name="$ARTIFACT_NAME" -f per_page=100 \
-            --jq "[.artifacts[] | select(.expired == false and .workflow_run.head_branch == \"$GITHUB_REF_NAME\")] | first | .workflow_run.id // empty")
+            --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == env.GITHUB_REF_NAME)] | first | .workflow_run.id // empty')
           if [ -z "$run_id" ]; then
             echo "No earlier results for branch $GITHUB_REF_NAME: first run."
             exit 0

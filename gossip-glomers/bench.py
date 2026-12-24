@@ -267,7 +267,8 @@ def confirm_metrics(first, second, baseline):
 
     Returns (confirmed, unconfirmed, merged). `merged` is the next baseline: the
     first measurement, with every unconfirmed metric put back to its baseline
-    figure, so a slow drift cannot ratchet the baseline up."""
+    figure, so a rise that was over once does not become the baseline. A drift
+    that stays under the threshold each night does move it."""
     _, over_first = compare(first, baseline)
     _, over_second = compare(second, baseline)
     confirmed = [m for m in over_first if m in over_second]
