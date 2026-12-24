@@ -1,0 +1,11 @@
+# Copyright 2026 James Casey
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "lox_comparison"
+version = "0.1.0"
+description = "What the steps of the Lox interpreters cost"
+min-beamtalk = "0.10.0"
+
+[dependencies]
+lox = { path = ".." }

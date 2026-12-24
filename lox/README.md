@@ -250,6 +250,33 @@ in one function. The virtual machine could use a constant twice, but one of the
 book's tests, `limit/no_reuse_constants.lox`, says that it must not. The book's
 C program refuses the benchmark too.
 
+### The same design in Erlang
+
+[`comparison/`](comparison/) helps to tell what the BEAM and the design cost
+from what Beamtalk costs. It is not part of the package, its tests or CI.
+
+- [`lox_fib.erl`](comparison/lox_fib.erl) has what both interpreters need for
+  `fib(35)`, in plain Erlang and with the same design: maps for the objects, the
+  process dictionary for the variables that change, the same checks and the
+  same bytecode. It prints the seconds each takes, and those of `fib` without
+  an interpreter. Run it with nothing else on the machine, next to
+  `./run upstream/test/benchmark/fib.lox` with and without `--walker`:
+
+  ```bash
+  cd comparison && erlc -o /tmp lox_fib.erl && erl -noshell -pa /tmp -s lox_fib main -s init stop
+  ```
+
+- [`StepTimes`](comparison/src/step_times.bt) times the steps the interpreters
+  are made of, in Beamtalk:
+
+  ```bash
+  beamtalk -C comparison run --optimize StepTimes main:
+  ```
+
+The Erlang is one module, which its compiler can optimize as a whole, where
+Beamtalk has a class for each kind of thing. It cannot run other programs than
+`fib`, so what it says holds for calls, arithmetic and comparisons only.
+
 ## Issues found
 
 Writing this found these in Beamtalk, reported while version 0.10.0 was made.
