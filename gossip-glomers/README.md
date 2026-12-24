@@ -201,24 +201,34 @@ A run that Maelstrom calls invalid fails the night outright.
 
 ### Run-to-run variance
 
-Six runs on one 4-core container (Xeon 2.3 GHz, OTP 28, Beamtalk
-`0.10.0-edge+10eb175`, 2026-12-24). No run compared with any other goes over a
-threshold.
+Beamtalk `0.10.0-edge`, 2026-12-24, OTP 29 on three GitHub `ubuntu-24.04`
+runners, which got three different CPUs (EPYC 9V74, EPYC 7763, Xeon 6975P-C;
+4 cores each), and OTP 28 in six runs on one 4-core container (Xeon 2.3 GHz).
+Spread is the range as a percentage of the median.
 
-| Row | Metric | Range over 6 runs | Spread (% of median) |
-|---|---|---|--:|
-| 3d | messages per op between servers | 5.63–5.73 | 2% |
-| 3d | median / p99 / max | 193–196 / 272–296 / 324–364 ms | 2% / 8% / 12% |
-| 3e | messages per op between servers | 1.94–2.08 | 7% |
-| 3e | median / p99 / max | 466–526 / 832–876 / 891–976 ms | 12% / 5% / 9% |
-| 5c | messages per op, all / between servers | 3.35–3.47 / 1.15–1.29 | 4% / 11% |
-| 5c | send median / p99 / max | 0.66–0.88 / 3.3–4.5 / 17–56 ms | 30% / 34% / 130% |
-| 5c | poll median / p99 / max | 0.88–1.09 / 3.5–6.4 / 101–152 ms | 23% / 64% / 36% |
-| 6c | messages per op between servers | 1.50–1.52 | 1% |
-| 6c | median / p99 / max | 0.40–0.59 / 1.9–3.1 / 18–44 ms | 43% / 54% / 85% |
+| Row | Metric | 3 runners | Spread | 6 runs, one machine | Spread |
+|---|---|---|--:|---|--:|
+| 3d | msgs/op between servers | 5.60–5.70 | 2% | 5.63–5.73 | 2% |
+| 3d | median ms | 193–194 | 1% | 193–196 | 2% |
+| 3d | p99 / max ms | 268–285 / 340–353 | 6% / 4% | 272–296 / 324–364 | 8% / 12% |
+| 3e | msgs/op between servers | 1.98–2.01 | 1% | 1.94–2.08 | 7% |
+| 3e | median ms | 468–491 | 5% | 466–526 | 12% |
+| 3e | p99 / max ms | 764–866 / 883–893 | 12% / 1% | 832–876 / 891–976 | 5% / 9% |
+| 5c | msgs/op, all | 3.43–3.49 | 2% | 3.35–3.47 | 4% |
+| 5c | msgs/op between servers | 1.25–1.31 | 5% | 1.15–1.29 | 11% |
+| 5c | send median ms | 0.54–0.84 | 46% | 0.66–0.88 | 30% |
+| 5c | send p99 / max ms | 3.6–5.6 / 26–34 | 52% / 26% | 3.3–4.5 / 17–56 | 34% / 130% |
+| 5c | poll median ms | 0.70–1.05 | 43% | 0.88–1.09 | 23% |
+| 5c | poll p99 / max ms | 4.1–6.9 / 171–234 | 59% / 33% | 3.5–6.4 / 101–152 | 64% / 36% |
+| 6c | msgs/op between servers | 1.50–1.52 | 1% | 1.50–1.52 | 1% |
+| 6c | median ms | 0.31–0.47 | 44% | 0.40–0.59 | 43% |
+| 6c | p99 / max ms | 2.7–3.6 / 28–43 | 33% / 43% | 1.9–3.1 / 18–44 | 54% / 85% |
 
-This is one machine. GitHub's shared runners differ from each other, which
-is what the second measurement is for.
+Availability was 0.9995 or more in every row of every run. No run compared
+with any other of the same set goes over a threshold. The sub-millisecond
+medians of 5c and 6c differ by up to 0.35 ms between runners, which is why
+their gate also asks for 0.5 ms. p99 of 5c and 6c varies too much to gate on,
+and a maximum is a single operation.
 
 ## The node library
 

@@ -17,8 +17,6 @@ on:
   schedule:
     - cron: '11 3 * * *'
   workflow_dispatch:
-  push: # TEMPORARY: measure runner variance, then remove
-    branches: [claude/bt-6658-gossip-bench]
 
 permissions:
   contents: read
@@ -31,34 +29,7 @@ env:
   ARTIFACT_NAME: gossip-glomers-bench
 
 jobs:
-  measure: # TEMPORARY
-    name: Measure ${{ matrix.run }}
-    if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        run: [1, 2, 3]
-    defaults:
-      run:
-        working-directory: gossip-glomers
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-maelstrom
-      - run: python3 -m unittest bench_test
-      - run: ./bench.py run --meta "sha=$(git rev-parse --short HEAD)" "ref=$GITHUB_REF_NAME"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: measure-${{ matrix.run }}
-          path: |
-            gossip-glomers/bench-out/results.json
-            gossip-glomers/bench-out/*.log
-          retention-days: 7
-
   bench:
-    if: github.event_name != 'push'
     name: gossip-glomers benchmark
     runs-on: ubuntu-24.04
     timeout-minutes: 20
