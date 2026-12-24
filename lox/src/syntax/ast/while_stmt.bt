@@ -6,3 +6,6 @@
 sealed typed Value subclass: WhileStmt
   field: condition :: Expr
   field: body :: Stmt
+  /// The last token of a body in braces, or else the parenthesis before the
+  /// condition.
+  field: end :: Token

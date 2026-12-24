@@ -3,8 +3,11 @@
 
 /// Any Lox value. `nil`, booleans, numbers and strings are Beamtalk's own.
 type LoxValue =
-  | Nil | Boolean | LoxNumber | String | LoxFunction | LoxNative | LoxBoundMethod | LoxClass
-  | LoxInstance
+  | Nil | Boolean | LoxNumber | String | LoxFunction | LoxClosure | LoxNative | LoxBoundMethod
+  | LoxClass | LoxInstance
+
+/// A function or method, as each of the two interpreters has it.
+type LoxCode = LoxFunction | LoxClosure
 
 /// A Lox number is a 64-bit float. The BEAM's floats have no infinities and
 /// no "not a number", so symbols stand for those.

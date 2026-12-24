@@ -129,6 +129,7 @@ sealed typed Object subclass: Operators
       #negativeInfinity -> "-Infinity";
       #nan -> "NaN";
       f :: LoxFunction -> "<fn {f name}>";
+      f :: LoxClosure -> "<fn {f name}>";
       m :: LoxBoundMethod -> "<fn {m method name}>";
       _ :: LoxNative -> "<native fn>";
       c :: LoxClass -> c name;

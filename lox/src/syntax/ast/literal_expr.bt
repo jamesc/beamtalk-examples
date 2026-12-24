@@ -4,3 +4,5 @@
 /// LiteralExpr — a number, a string, `true`, `false` or `nil`.
 sealed typed Value subclass: LiteralExpr
   field: value :: LoxValue
+  /// Where it is in the source, for a mistake to name.
+  field: token :: Token

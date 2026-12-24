@@ -1,0 +1,9 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// What the constants of a chunk can be: the literals and names in the
+/// source, the cells of global variables, and the functions inside this one.
+type Constant = LoxValue | LoxCell(LoxValue) | Chunk
+
+/// The stack of the virtual machine, the top first.
+type Stack = List(LoxValue | LoxCell(LoxValue))

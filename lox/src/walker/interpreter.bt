@@ -21,8 +21,11 @@ sealed typed Value subclass: Interpreter
   class printing: print :: Block(String, Object) -> Interpreter =>
     Interpreter print: print
 
-  /// Run a whole program. A mistake in it raises a `LoxRuntimeError`.
-  run: program :: List(Stmt) -> Completion => self executeAll: program in: #()
+  /// Run a whole program. A mistake in it raises a `LoxRuntimeError`. There
+  /// is no limit that would keep a program from running.
+  run: program :: List(Stmt) -> List(LoxError) =>
+    self executeAll: program in: #()
+    #()
 
   // === Statements ===
 
@@ -199,7 +202,7 @@ sealed typed Value subclass: Interpreter
       f :: LoxFunction ->
         self run: f with: e arguments onto: f environment in: environment at: e paren;
       c :: LoxClass -> self instantiate: c arguments: e in: environment;
-      m :: LoxBoundMethod -> self invoke: m method on: m receiver arguments: e in: environment;
+      m :: LoxBoundMethod -> self invoke: (self function: m method) on: m receiver arguments: e in: environment;
       n :: LoxNative -> self native: n arguments: e in: environment;
       _ -> self notCallable: e in: environment
     ]
@@ -226,7 +229,7 @@ sealed typed Value subclass: Interpreter
         self check: e arguments size against: 0 at: e paren
         instance
       ]
-      ifNotNil: [:init | self invoke: init on: instance arguments: e in: environment]
+      ifNotNil: [:init | self invoke: (self function: init) on: instance arguments: e in: environment]
 
   native: n :: LoxNative arguments: e :: CallExpr in: environment :: Environment -> LoxValue =>
     arguments := self push: e arguments onto: #() in: environment
@@ -287,8 +290,8 @@ sealed typed Value subclass: Interpreter
     outer := parent ifNil: [environment] ifNotNil: [:p | #(p | environment)]
     methods := e methods
       inject: inherited
-      into: [:all :m | all at: m name put: (LoxFunction of: m in: outer)]
-    LoxClass name: e name methods: methods identity: Reference new
+      into: [:all :m | all at: m name lexeme put: (LoxFunction of: m in: outer)]
+    LoxClass name: e name lexeme methods: methods identity: Reference new
 
   superclass: named :: Tuple(Expr, Token) in: environment :: Environment -> LoxClass =>
     {expression, name} := named
@@ -317,8 +320,15 @@ sealed typed Value subclass: Interpreter
     ]
 
   method: name :: Token of: loxClass :: LoxClass -> LoxFunction =>
-    (loxClass methodAt: name lexeme)
-      ifNil: [LoxRuntimeError line: name line message: "Undefined property '{name lexeme}'."]
+    method := loxClass methodAt: name lexeme
+    self function: (method ifNil: [
+      LoxRuntimeError line: name line message: "Undefined property '{name lexeme}'."
+    ])
+
+  /// A method of a class this interpreter made, which has no other kind.
+  function: method :: LoxCode -> LoxFunction =>
+    function :: LoxFunction := method
+    function
 
   superMethod: e :: SuperMethodExpr in: environment :: Environment -> LoxValue =>
     {

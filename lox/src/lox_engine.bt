@@ -1,0 +1,10 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// LoxEngine — what can run a resolved program. The two interpreters of the
+/// book conform.
+Protocol define: LoxEngine
+  /// Run `program`. Answers the mistakes that keep it from running, if the
+  /// engine has limits it exceeds. A mistake while it runs raises a
+  /// `LoxRuntimeError`.
+  run: program :: List(Stmt) -> List(LoxError)

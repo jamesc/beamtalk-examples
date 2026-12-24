@@ -1,0 +1,9 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// Variable — a local variable, as the compiler sees it.
+sealed typed Value subclass: Variable
+  /// Its place on the stack of its function, counted from the bottom.
+  field: slot :: Integer
+  /// If it is `#shared`, the place holds a cell with the value.
+  field: storage :: Storage

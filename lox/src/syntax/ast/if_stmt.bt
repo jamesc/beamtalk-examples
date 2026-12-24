@@ -3,6 +3,7 @@
 
 /// IfStmt — `if (condition) thenBranch else elseBranch`.
 sealed typed Value subclass: IfStmt
+  field: keyword :: Token
   field: condition :: Expr
   field: thenBranch :: Stmt
   field: elseBranch :: Stmt | Nil

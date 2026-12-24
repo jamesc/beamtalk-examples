@@ -9,10 +9,10 @@
 /// made.
 sealed typed Value subclass: LoxClass
   field: name :: String
-  field: methods :: Dictionary(String, LoxFunction)
+  field: methods :: Dictionary(String, LoxCode)
   /// Tells apart two classes made by running one declaration twice.
   field: identity :: Reference
 
   /// The method `name`, inherited or its own.
-  methodAt: name :: String -> LoxFunction | Nil =>
+  methodAt: name :: String -> LoxCode | Nil =>
     self.methods at: name ifAbsent: [nil]

@@ -1,0 +1,9 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+// WalkerBookTest — the book's tests on the tree-walking interpreter. The
+// book's own runner skips `limit` for its tree-walker too: those programs
+// exceed limits that only bytecode has.
+typed BookTest subclass: WalkerBookTest
+
+  engine -> EngineName => #walker
