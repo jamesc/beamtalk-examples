@@ -10,6 +10,7 @@ the Beamtalk version it needs, and dependencies fetched from the
 | Package | What it is |
 |---|---|
 | [`mal/`](mal/) | [MAL ("Make a Lisp")](https://github.com/kanaka/mal): a Clojure-like Lisp in eleven steps, passing every upstream step test |
+| [`lox/`](lox/) | Lox, the language of [Crafting Interpreters](https://craftinginterpreters.com): a tree-walking interpreter that passes the book's test suite |
 | [`conduit/`](conduit/) | The [RealWorld](https://github.com/gothinkster/realworld) "Conduit" blogging API on the Beamtalk HTTP stack |
 | [`benchmarks-game/`](benchmarks-game/) | The ten [Benchmarks Game](https://benchmarksgame-team.pages.debian.net/benchmarksgame/) programs, timed against Erlang |
 | [`gossip-glomers/`](gossip-glomers/) | The Fly.io/Jepsen [Gossip Glomers](https://fly.io/dist-sys/) distributed-systems challenges, checked by Maelstrom |

@@ -1,21 +1,45 @@
 # lox — Agent Guide
 
-## Project Structure
+Lox, the language of [Crafting Interpreters](https://craftinginterpreters.com),
+written in Beamtalk. See [`README.md`](README.md) for the design.
+
+## Workspace Structure
 
 ```text
 lox/
-├── beamtalk.toml          # Package manifest and dependencies
-├── src/                   # Source files (.bt), one class per file
-├── test/                  # BUnit tests (TestCase subclasses)
-├── _build/                # Build output (generated, gitignored)
-├── Justfile               # just build / test / fmt / lint / ci
-├── AGENTS.md              # This file
-├── .github/
-│   ├── copilot-instructions.md
-│   └── workflows/ci.yml
-├── .mcp.json              # MCP server config (live REPL for agents)
-├── README.md
-└── .gitignore
+├── beamtalk.toml
+├── run                     # Runs a Lox file, or the prompt
+├── src/
+│   ├── lox.bt              # Lox — `Lox run: "print 1;"`, and the command line
+│   ├── lox_session.bt      # LoxSession — an interpreter that keeps its globals (an actor)
+│   ├── lox_outcome.bt      # LoxOutcome — output, errors and exit code of a program
+│   ├── syntax/             # Source text to a resolved tree: Scanner, Parser, Resolver
+│   │   ├── types.bt        # Expr, Stmt and TokenType
+│   │   └── ast/            # One Value class for each kind of node
+│   ├── runtime/            # What a program works with: types.bt (LoxValue), Operators,
+│   │                       # LoxCell, and functions, classes and instances
+│   └── walker/             # Interpreter — runs the tree
+├── test/
+│   ├── book_test.bt        # Runs upstream/test
+│   ├── lox_session_test.bt # What the book's tests leave out
+│   └── fixtures/expectation.bt # Reads what a book test expects from its comments
+└── upstream/               # The book's tests, unmodified (MIT; see its README.md)
+```
+
+## Rules for this package
+
+- No Erlang FFI: the implementation uses the standard library only.
+- No code from the book's own interpreters, and none of its text.
+- Don't edit `upstream/`. To update it, copy the `.lox` files of a newer
+  upstream commit and change the commit in `upstream/README.md`.
+- Benchmarks don't run in `beamtalk test`: some take minutes.
+
+## Testing
+
+```bash
+beamtalk test                                   # the book's tests and our own
+beamtalk test-docs --doc-comments src           # the examples in the comments
+./run upstream/test/benchmark/fib.lox           # one benchmark
 ```
 
 <!-- beamtalk:template begin -->

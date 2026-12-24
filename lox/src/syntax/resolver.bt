@@ -35,6 +35,9 @@ typed Actor subclass: Resolver
   /// The resolved form of `program`, and the mistakes in it.
   class resolve: program :: List(Stmt) -> Tuple(List(Stmt), List(LoxError)) =>
     resolver := self spawn
+    // This one send makes the compiler take 20 seconds: it checks a message to
+    // an actor in a time that explodes with a recursive type like `Stmt`
+    // (BT-6532).
     [(resolver withTimeout: #infinity) program: program] ensure: [resolver stop]
 
   program: program :: List(Stmt) -> Tuple(List(Stmt), List(LoxError)) =>

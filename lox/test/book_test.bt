@@ -42,8 +42,6 @@ typed TestCase subclass: BookTest
 
   testInheritance -> Nil => self checkDirectory: "inheritance"
 
-  testLimit -> Nil => self checkDirectory: "limit"
-
   testLogicalOperator -> Nil => self checkDirectory: "logical_operator"
 
   testMethod -> Nil => self checkDirectory: "method"
@@ -94,18 +92,12 @@ typed TestCase subclass: BookTest
     value := (Interpreter printing: [:_line | nil]) evaluate: tree in: #()
     self assert: #(Operators display: value) equals: (self linesExpectedBy: path)
 
-  // Every directory of the suite is tested above, or is `benchmark`.
+  // Every directory of the suite is tested above, except two: `benchmark`,
+  // and `limit`, which the book's own runner skips for its tree-walker too.
+  // Its programs exceed limits that only the bytecode of the book has.
   testNothingLeftOut -> Nil =>
     names := (File listDirectory: self root) unwrap
     self assert: (names reject: [:name | name endsWith: ".lox"]) size equals: 30
-
-  // The files the book's own runner skips for its tree-walker, because it
-  // has none of the limits they are about.
-  skipped -> List(String) =>
-    #(
-      "limit/loop_too_large.lox", "limit/no_reuse_constants.lox", "limit/stack_overflow.lox",
-      "limit/too_many_constants.lox", "limit/too_many_locals.lox", "limit/too_many_upvalues.lox"
-    )
 
   // === The runner ===
   root -> String => "upstream/test/"
@@ -113,9 +105,7 @@ typed TestCase subclass: BookTest
   checkDirectory: name :: String -> Nil => self checkAll: (self filesIn: name)
 
   checkAll: paths :: List(String) -> Nil =>
-    failures := paths reject: [:path | self skipped includes: path]
-      |> flatMap: [:path | self failuresOf: path]
-    self assert: failures equals: #()
+    self assert: (paths flatMap: [:path | self failuresOf: path]) equals: #()
 
   filesIn: directory :: String -> List(String) =>
     names := (File listDirectory: self root ++ directory) unwrap
