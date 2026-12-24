@@ -114,8 +114,8 @@ sealed typed Object subclass: Parser
       expect: #leftBrace
       from: afterParen
       message: "Expect '\{' before {kind} body."
-    {body, rest} := self blockBody: inside
-    {FunctionStmt name: name parameters: parameters body: body, rest}
+    {body, rest} := self block: inside
+    {FunctionStmt name: name parameters: parameters body: body statements, rest}
 
   class parameters: tokens :: List(Token) -> Parsed(List(Token)) =>
     {name, afterName} := self expect: #identifier from: tokens message: "Expect parameter name."
@@ -127,7 +127,7 @@ sealed typed Object subclass: Parser
     {name, afterName} := self expect: #identifier from: tokens message: "Expect variable name."
     {initializer, afterValue} := afterName first type =:= #equal
       ifTrue: [self expression: afterName rest]
-      ifFalse: [{LiteralExpr value: nil, afterName}]
+      ifFalse: [{LiteralExpr value: nil token: name, afterName}]
     {_, rest} := self
       expect: #semicolon
       from: afterValue
@@ -139,7 +139,7 @@ sealed typed Object subclass: Parser
     rest := tokens rest
     tokens first type match: [
       #for -> self forStatement: rest;
-      #if -> self ifStatement: rest;
+      #if -> self ifStatement: rest keyword: tokens first;
       #print -> self printStatement: rest;
       #return -> self returnStatement: rest keyword: tokens first;
       #while -> self whileStatement: rest;
@@ -147,29 +147,39 @@ sealed typed Object subclass: Parser
       _ -> self expressionStatement: tokens
     ]
 
-  class block: tokens :: List(Token) -> Parsed(Stmt) =>
-    {statements, rest} := self blockBody: tokens
-    {BlockStmt statements: statements, rest}
-
-  /// The statements of a block whose opening brace has been read, and the
-  /// tokens after its closing brace.
-  class blockBody: tokens :: List(Token) -> Parsed(List(Stmt)) =>
+  /// A block whose opening brace has been read.
+  class block: tokens :: List(Token) -> Parsed(BlockStmt) =>
     {statements, end} := self declarations: tokens until: #rightBrace after: #()
-    {_, rest} := self expect: #rightBrace from: end message: "Expect '}' after block."
-    {statements, rest}
+    {brace, rest} := self expect: #rightBrace from: end message: "Expect '}' after block."
+    {BlockStmt statements: statements end: brace, rest}
 
-  class ifStatement: tokens :: List(Token) -> Parsed(Stmt) =>
+  class ifStatement: tokens :: List(Token) keyword: keyword :: Token -> Parsed(Stmt) =>
     {condition, afterCondition} := self condition: tokens of: "if"
     {thenBranch, afterThen} := self statement: afterCondition
-    afterThen first type =:= #else
-      ifFalse: [^{IfStmt condition: condition thenBranch: thenBranch elseBranch: nil, afterThen}]
+    afterThen first type =:= #else ifFalse: [
+      ^{
+        IfStmt keyword: keyword condition: condition thenBranch: thenBranch elseBranch: nil,
+        afterThen
+      }
+    ]
     {elseBranch, rest} := self statement: afterThen rest
-    {IfStmt condition: condition thenBranch: thenBranch elseBranch: elseBranch, rest}
+    {
+      IfStmt keyword: keyword condition: condition thenBranch: thenBranch elseBranch: elseBranch,
+      rest
+    }
 
   class whileStatement: tokens :: List(Token) -> Parsed(Stmt) =>
     {condition, afterCondition} := self condition: tokens of: "while"
     {body, rest} := self statement: afterCondition
-    {WhileStmt condition: condition body: body, rest}
+    {self while: condition do: body after: tokens first, rest}
+
+  /// `parenthesis` is where the loop is, unless its body is a block.
+  class while: condition :: Expr do: body :: Stmt after: parenthesis :: Token -> WhileStmt =>
+    end := body match: [
+      block :: BlockStmt -> block end;
+      _ -> parenthesis
+    ]
+    WhileStmt condition: condition body: body end: end
 
   /// The parenthesized condition of the statement `keyword`.
   class condition: tokens :: List(Token) of: keyword :: String -> Parsed(Expr) =>
@@ -191,7 +201,7 @@ sealed typed Object subclass: Parser
       _ -> self expressionStatement: inside
     ]
     {condition, afterCondition} := afterInitializer first type =:= #semicolon
-      ifTrue: [{LiteralExpr value: true, afterInitializer}]
+      ifTrue: [{LiteralExpr value: true token: afterInitializer first, afterInitializer}]
       ifFalse: [self expression: afterInitializer]
     {_, third} := self
       expect: #semicolon
@@ -205,17 +215,19 @@ sealed typed Object subclass: Parser
       from: afterIncrement
       message: "Expect ')' after for clauses."
     {body, rest} := self statement: afterParen
-    {self for: initializer while: condition step: increment do: body, rest}
+    {self for: initializer while: condition step: increment do: body after: tokens first, rest}
 
   class for: initializer :: Stmt | Nil
       while: condition :: Expr
       step: increment :: Expr | Nil
-      do: body :: Stmt -> Stmt =>
+      do: body :: Stmt
+      after: parenthesis :: Token -> Stmt =>
+    end := (self while: condition do: body after: parenthesis) end
     turn := increment
       ifNil: [body]
-      ifNotNil: [:step | BlockStmt statements: #(body, (ExpressionStmt expression: step))]
-    loop := WhileStmt condition: condition body: turn
-    initializer ifNil: [loop] ifNotNil: [:first | BlockStmt statements: #(first, loop)]
+      ifNotNil: [:step | BlockStmt statements: #(body, (ExpressionStmt expression: step)) end: end]
+    loop := WhileStmt condition: condition body: turn end: end
+    initializer ifNil: [loop] ifNotNil: [:first | BlockStmt statements: #(first, loop) end: end]
 
   class printStatement: tokens :: List(Token) -> Parsed(Stmt) =>
     {value, afterValue} := self expression: tokens
@@ -342,11 +354,11 @@ sealed typed Object subclass: Parser
     token := tokens first
     rest := tokens rest
     token type match: [
-      #false -> {LiteralExpr value: false, rest};
-      #true -> {LiteralExpr value: true, rest};
-      #nil -> {LiteralExpr value: nil, rest};
-      #number -> {LiteralExpr value: token literal, rest};
-      #string -> {LiteralExpr value: token literal, rest};
+      #false -> {LiteralExpr value: false token: token, rest};
+      #true -> {LiteralExpr value: true token: token, rest};
+      #nil -> {LiteralExpr value: nil token: token, rest};
+      #number -> {LiteralExpr value: token literal token: token, rest};
+      #string -> {LiteralExpr value: token literal token: token, rest};
       #this -> {ThisExpr keyword: token, rest};
       #identifier -> {VariableExpr name: token, rest};
       #super -> self superMethod: rest keyword: token;

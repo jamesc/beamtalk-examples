@@ -32,6 +32,11 @@ sealed typed Value subclass: LoxCell(T)
   class global: name :: String -> LoxCell(LoxValue) =>
     LoxCell key: {#global, name}
 
+  /// The name of the global variable whose cell this is.
+  globalName -> String =>
+    {_, name :: String} := self.key
+    name
+
   /// The value the cell holds.
   get -> T => ProcessDictionary at: self.key
 

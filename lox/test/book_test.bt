@@ -14,7 +14,10 @@
 //
 // A program must print the lines it expects and no others, report the
 // mistakes it expects and no others, and end with the right exit code.
-typed TestCase subclass: BookTest
+abstract typed TestCase subclass: BookTest
+
+  // The interpreter to test.
+  engine -> EngineName => self subclassResponsibility
 
   testAssignment -> Nil => self checkDirectory: "assignment"
 
@@ -68,36 +71,16 @@ typed TestCase subclass: BookTest
 
   testWhile -> Nil => self checkDirectory: "while"
 
-  // The book has this one for bytecode only, but there is a limit here too.
+  // The rest of `limit` is only for the virtual machine, see MachineBookTest.
   testStackOverflow -> Nil => self checkAll: #("limit/stack_overflow.lox")
 
   // The files outside any directory.
   testTopLevel -> Nil =>
     self checkAll: #("empty_file.lox", "precedence.lox", "unexpected_character.lox")
 
-  // Chapter 4: the program is its tokens.
-  testScanning -> Nil =>
-    (self filesIn: "scanning") do: [:path |
-      tokens := Scanner scan: (self read: path)
-      self assert: (tokens collect: [:t | t describe]) equals: (self linesExpectedBy: path)
-    ]
-
-  // Chapter 6: the program is an expression, shown as a tree.
-  testParsing -> Nil =>
-    path := "expressions/parse.lox"
-    tree := Parser parseExpression: (Scanner scan: (self read: path))
-    self assert: #(AstPrinter print: tree) equals: (self linesExpectedBy: path)
-
-  // Chapter 7: the program is an expression, shown as its value.
-  testEvaluating -> Nil =>
-    path := "expressions/evaluate.lox"
-    tree := Parser parseExpression: (Scanner scan: (self read: path))
-    value := (Interpreter printing: [:_line | nil]) evaluate: tree in: #()
-    self assert: #(Operators display: value) equals: (self linesExpectedBy: path)
-
-  // Every directory of the suite is tested above, except two: `benchmark`,
-  // and the rest of `limit`, which the book's own runner skips for its
-  // tree-walker too. It is about limits that only the book's bytecode has.
+  // Every directory of the suite is tested above, but for four: `limit`, in
+  // `MachineBookTest`; `scanning` and `expressions`, in `FrontEndBookTest`;
+  // and `benchmark`.
   testNothingLeftOut -> Nil =>
     names := (File listDirectory: self root) unwrap
     self assert: (names reject: [:name | name endsWith: ".lox"]) size equals: 30
@@ -116,11 +99,8 @@ typed TestCase subclass: BookTest
 
   read: path :: String -> String => (File readAll: self root ++ path) unwrap
 
-  linesExpectedBy: path :: String -> List(String) =>
-    (Expectation of: (self read: path)) output
-
   // What went wrong with the program in `path`, each with the file's name.
   failuresOf: path :: String -> List(String) =>
     source := self read: path
-    problems := (Expectation of: source) differencesFrom: (Lox run: source)
+    problems := (Expectation of: source) differencesFrom: (Lox run: source on: self engine)
     problems collect: [:problem | "{path}: {problem}"]

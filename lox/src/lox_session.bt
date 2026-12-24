@@ -14,12 +14,18 @@
 /// (lox run: "print twice(a) + 2;") output   // => #("42")
 /// ```
 typed Actor subclass: LoxSession
+  /// Which of the two interpreters runs the programs.
+  state: engine :: EngineName = #machine
   /// Where a program's lines go: to standard output as they are printed, or
   /// into the `LoxOutcome`.
   state: toConsole :: Boolean = false
 
   /// A session that prints to standard output.
-  class onConsole -> LoxSession => self spawnWith: #{#toConsole => true}
+  class onConsole: engine :: EngineName -> LoxSession =>
+    self spawnWith: #{#engine => engine, #toConsole => true}
+
+  class with: engine :: EngineName -> LoxSession =>
+    self spawnWith: #{#engine => engine}
 
   initialize -> Nil =>
     LoxNative all do: [:native | (LoxCell global: native name) put: native]
@@ -38,7 +44,13 @@ typed Actor subclass: LoxSession
       ifTrue: [[:line :: String | Console printLine: line]]
       ifFalse: [[:line :: String | printed put: #(line | printed get)]]
     outcome := [
-      (Interpreter printing: print) run: program
-      LoxOutcome new
+      problems := (self enginePrinting: print) run: program
+      problems isEmpty ifTrue: [LoxOutcome new] ifFalse: [LoxOutcome rejected: problems]
     ] on: LoxRuntimeError do: [:e | LoxOutcome new withErrors: e report lines |> withExitCode: 70]
     outcome withOutput: printed take reversed
+
+  internal enginePrinting: print :: Block(String, Object) -> LoxEngine =>
+    self.engine match: [
+      #machine -> VirtualMachine printing: print;
+      #walker -> Interpreter printing: print
+    ]

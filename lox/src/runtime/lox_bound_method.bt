@@ -6,8 +6,8 @@
 /// equal.
 sealed typed Value subclass: LoxBoundMethod
   field: receiver :: LoxInstance
-  field: method :: LoxFunction
-  field: identity :: Reference
+  field: method :: LoxCode
+  field: identity :: Reference | Nil
 
-  class of: method :: LoxFunction on: receiver :: LoxInstance -> LoxBoundMethod =>
+  class of: method :: LoxCode on: receiver :: LoxInstance -> LoxBoundMethod =>
     LoxBoundMethod receiver: receiver method: method identity: Reference new

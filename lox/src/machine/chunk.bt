@@ -1,0 +1,29 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// Chunk — the compiled form of one function, or of a whole program.
+///
+/// Its code is a `Binary`, four bytes to the instruction: a character that
+/// says what to do, a small operand `a` of one byte and a large one `b` of
+/// two. See `Compiler` for what the characters mean.
+///
+/// ## Examples
+/// ```beamtalk
+/// {chunk, _} := Compiler compile: (Parser parse: (Scanner scan: "print 1 + 2;"))
+/// chunk listing   // => #("k 0 1", "k 1 1", "+ 0 1", "P 0 0", "n 0 0", "r 0 0")
+/// ```
+sealed typed Value subclass: Chunk
+  field: name :: String
+  field: arity :: Integer
+  field: code :: Binary
+  field: constants :: Tuple
+
+  /// The instructions, one to a line: the character, `a` and `b`.
+  listing -> List(String) => self listing: self.code
+
+  listing: code :: Binary -> List(String) =>
+    code match: [
+      <<op:1/binary, a, b:16, rest/binary>> ->
+        #("{op asStringUnchecked} {a} {b}" | (self listing: rest));
+      _ -> #()
+    ]

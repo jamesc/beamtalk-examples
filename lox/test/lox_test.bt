@@ -1,0 +1,23 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+// LoxTest — how the command line is read.
+typed TestCase subclass: LoxTest
+
+  testAFile -> Nil =>
+    self assert: (Lox parse: #("a.lox")) equals: {#machine, "a.lox"}
+    self assert: (Lox parse: #("--walker", "a.lox")) equals: {#walker, "a.lox"}
+
+  testThePrompt -> Nil =>
+    self assert: (Lox parse: #()) equals: {#machine, nil}
+    self assert: (Lox parse: #("--walker")) equals: {#walker, nil}
+
+  testNotUnderstood -> Nil =>
+    #(
+      #("--walkr"),
+      #("--help"),
+      #("--walkr", "a.lox"),
+      #("--walker", "--help"),
+      #("a.lox", "b.lox")
+    )
+      do: [:args | self assert: (Lox parse: args) equals: nil]

@@ -1,0 +1,7 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+// MachineSessionTest — `LoxSessionTest` on the virtual machine.
+typed LoxSessionTest subclass: MachineSessionTest
+
+  engine -> EngineName => #machine

@@ -22,4 +22,5 @@ carry no license notice.
 Nothing else here comes from that repository: the interpreters in `src/` are
 written from the book's description of the language, not from its code.
 
-`test/book_test.bt` runs every file in `test/` except the benchmarks.
+`test/book_test.bt` and its subclasses run every file in `test/` except the
+benchmarks.

@@ -1,0 +1,9 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+// MachineBookTest — the book's tests on the virtual machine.
+typed BookTest subclass: MachineBookTest
+
+  engine -> EngineName => #machine
+
+  testLimit -> Nil => self checkDirectory: "limit"

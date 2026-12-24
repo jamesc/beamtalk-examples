@@ -37,7 +37,7 @@ typed Actor subclass: Resolver
     resolver := self spawn
     // This one send makes the compiler take 20 seconds: it checks a message to
     // an actor in a time that explodes with a recursive type like `Stmt`
-    // (BT-6532).
+    // (BT-7101).
     [(resolver withTimeout: #infinity) program: program] ensure: [resolver stop]
 
   program: program :: List(Stmt) -> Tuple(List(Stmt), List(LoxError)) =>
@@ -107,12 +107,13 @@ typed Actor subclass: Resolver
     statement match: [
       s :: ExpressionStmt -> ExpressionStmt expression: (self expression: s expression in: scope);
       s :: PrintStmt -> PrintStmt expression: (self expression: s expression in: scope);
-      s :: BlockStmt -> BlockStmt statements: (self statements: s statements in: scope block);
+      s :: BlockStmt -> s withStatements: (self statements: s statements in: scope block);
       s :: IfStmt -> self if: s in: scope;
       s :: WhileStmt ->
         WhileStmt
           condition: (self expression: s condition in: scope)
-          body: (self statement: s body in: scope);
+          body: (self statement: s body in: scope)
+          end: s end;
       s :: ReturnStmt -> self return: s in: scope;
       s :: Malformed -> self report: s;
       other -> other
@@ -122,7 +123,7 @@ typed Actor subclass: Resolver
     condition := self expression: s condition in: scope
     thenBranch := self statement: s thenBranch in: scope
     elseBranch := s elseBranch ifNotNil: [:branch | self statement: branch in: scope]
-    IfStmt condition: condition thenBranch: thenBranch elseBranch: elseBranch
+    s withCondition: condition |> withThenBranch: thenBranch |> withElseBranch: elseBranch
 
   return: s :: ReturnStmt in: scope :: Scope -> Stmt =>
     scope function isNil ifTrue: [self problem: "Can't return from top-level code." at: s keyword]
@@ -140,11 +141,10 @@ typed Actor subclass: Resolver
     {inside, locals} := self parameters: f parameters in: (scope function: kind) locals: #()
     body := self statements: f body in: inside
     FunctionExpr
-      name: f name lexeme
+      name: f name
       kind: kind
       parameters: (locals reversed collect: [:local | self storageOf: local])
       body: body
-      line: f name line
 
   /// `scope` with a variable for each parameter, and those variables, last
   /// first.
@@ -171,7 +171,7 @@ typed Actor subclass: Resolver
       ifTrue: [scope block withInClass: #class]
       ifFalse: [(self with: "super" in: scope block) withInClass: #subclass]
     methods := c methods collect: [:m | self method: m in: outer]
-    ClassExpr name: c name lexeme parent: parent methods: methods
+    ClassExpr name: c name parent: parent methods: methods
 
   superclass: name :: Token of: c :: ClassStmt in: scope :: Scope -> Tuple(Expr, Token) =>
     name lexeme =:= c name lexeme

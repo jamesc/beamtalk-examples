@@ -12,6 +12,6 @@ sealed typed Value subclass: LoxFunction
   class of: code :: FunctionExpr in: environment :: Environment -> LoxFunction =>
     LoxFunction code: code environment: environment identity: Reference new
 
-  name -> String => self.code name
+  name -> String => self.code name lexeme
 
   arity -> Integer => self.code arity

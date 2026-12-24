@@ -1,0 +1,33 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+// FrontEndBookTest — the book's tests for the chapters before there is a
+// program to run.
+typed TestCase subclass: FrontEndBookTest
+
+  // Chapter 4: the program is its tokens.
+  testScanning -> Nil =>
+    (File listDirectory: "upstream/test/scanning") unwrap do: [:name |
+      path := "scanning/" ++ name
+      tokens := Scanner scan: (self read: path)
+      self assert: (tokens collect: [:t | t describe]) equals: (self linesExpectedBy: path)
+    ]
+
+  // Chapter 6: the program is an expression, shown as a tree.
+  testParsing -> Nil =>
+    path := "expressions/parse.lox"
+    tree := Parser parseExpression: (Scanner scan: (self read: path))
+    self assert: #(AstPrinter print: tree) equals: (self linesExpectedBy: path)
+
+  // Chapter 7: the program is an expression, shown as its value.
+  testEvaluating -> Nil =>
+    path := "expressions/evaluate.lox"
+    tree := Parser parseExpression: (Scanner scan: (self read: path))
+    value := (Interpreter printing: [:_line | nil]) evaluate: tree in: #()
+    self assert: #(Operators display: value) equals: (self linesExpectedBy: path)
+
+  read: path :: String -> String =>
+    (File readAll: "upstream/test/" ++ path) unwrap
+
+  linesExpectedBy: path :: String -> List(String) =>
+    (Expectation of: (self read: path)) output

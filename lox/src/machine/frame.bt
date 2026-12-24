@@ -1,0 +1,43 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// Frame — what the virtual machine needs to know about a call while it
+/// runs. The book's also has the place in the code and the part of the stack
+/// that is the call's; here those are arguments of `VirtualMachine>>run:`.
+sealed typed Value subclass: Frame
+  field: chunk :: Chunk
+  field: captured :: Tuple
+  /// How many calls are around this one.
+  field: depth :: Integer = 0
+
+  class script: chunk :: Chunk -> Frame =>
+    Frame chunk: chunk captured: {} depth: 0
+
+  /// The frame of a call to `closure` from this one.
+  calling: closure :: LoxClosure -> Frame =>
+    Frame chunk: closure chunk captured: closure captured depth: self.depth + 1
+
+  constant: index :: Integer -> LoxValue =>
+    constant :: LoxValue := self.chunk constants at: index + 1
+    constant
+
+  name: index :: Integer -> String =>
+    name :: String := self.chunk constants at: index + 1
+    name
+
+  /// The cell of a global variable.
+  cell: index :: Integer -> LoxCell(LoxValue) =>
+    cell :: LoxCell(LoxValue) := self.chunk constants at: index + 1
+    cell
+
+  chunkAt: index :: Integer -> Chunk =>
+    chunk :: Chunk := self.chunk constants at: index + 1
+    chunk
+
+  capturedAt: index :: Integer -> LoxValue | LoxCell(LoxValue) =>
+    value :: LoxValue | LoxCell(LoxValue) := self.captured at: index + 1
+    value
+
+  cellAt: index :: Integer -> LoxCell(LoxValue) =>
+    cell :: LoxCell(LoxValue) := self.captured at: index + 1
+    cell

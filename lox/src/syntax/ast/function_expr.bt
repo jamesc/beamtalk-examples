@@ -4,13 +4,11 @@
 /// FunctionExpr — a function or method, resolved: evaluating it makes a
 /// `LoxFunction` that keeps the environment it was made in.
 sealed typed Value subclass: FunctionExpr
-  field: name :: String
+  field: name :: Token
   field: kind :: FunctionKind
   /// What each parameter needs, first to last.
   field: parameters :: List(Storage)
   field: body :: List(Stmt)
-  /// The line of the function's name.
-  field: line :: Integer
 
   arity -> Integer => self.parameters size
 

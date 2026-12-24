@@ -2,9 +2,12 @@
 # Copyright 2026 James Casey
 # SPDX-License-Identifier: Apache-2.0
 #
-# Run a Lox file, or the prompt if no file is named. The program runs in the
-# package's directory, so a relative file name is made absolute here.
-if [[ $# -gt 0 && $1 != /* ]]; then
-  set -- "$PWD/$1" "${@:2}"
-fi
-exec beamtalk -C "$(dirname "$0")" run --optimize Lox main: -- "$@"
+# Run a Lox file, or the prompt if no file is named: ./run [--walker] [file]
+# The program runs in the package's directory, so a relative file name is made
+# absolute here.
+args=()
+for arg in "$@"; do
+  [[ $arg == /* || $arg == --* ]] || arg=$PWD/$arg
+  args+=("$arg")
+done
+exec beamtalk -C "$(dirname "$0")" run --optimize Lox main: -- "${args[@]}"

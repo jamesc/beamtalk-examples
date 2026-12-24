@@ -1,0 +1,5 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// The two interpreters: the virtual machine and the tree-walker.
+type EngineName = #machine | #walker

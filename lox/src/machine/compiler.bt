@@ -1,0 +1,386 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// Compiler — turns a resolved syntax tree into bytecode (chapters 17 and 21
+/// to 29).
+///
+/// A compiler is a `Value`: compiling a node answers a new compiler that has
+/// the node's instructions at the end of its code. So a sequence of
+/// instructions is a pipeline of messages, and a part that a jump skips is
+/// compiled by a compiler with empty code, whose size is then known.
+///
+/// The compiler follows the height of the stack, so an instruction can say
+/// where a variable is by its distance from the top. An instruction that can
+/// fail carries its line.
+///
+/// | Code | Does | `a` | `b` |
+/// |---|---|---|---|
+/// | `k` | push a constant | constant | line |
+/// | `n` `t` `f` | push `nil`, `true`, `false` | | |
+/// | `.` | pop | | |
+/// | `D` | pop `b` values | | count |
+/// | `x` | drop the value under the top | | |
+/// | `l` `s` | get, set a local variable | | distance |
+/// | `L` `S` | the same, when it is in a cell | | distance |
+/// | `u` `U` `W` | get a captured variable; get, set one in a cell | | index |
+/// | `b` | put the top in a new cell | | |
+/// | `B` | put a local variable in a new cell | | distance |
+/// | `d` `g` `G` | define, get, set a global variable | constant | line |
+/// | `p` `q` | get, set a property | name | line |
+/// | `m` | get a property that is about to be called | name | line |
+/// | `z` | get a method of a superclass | name | line |
+/// | `+` `-` `*` `/` | arithmetic | | line |
+/// | `<` `>` `[` `]` | less, greater, at most, at least | | line |
+/// | `=` `!` `~` | equal, not, negate | | line |
+/// | `j` | jump forward | | distance |
+/// | `?` | pop, and jump forward if it was false | | distance |
+/// | `&` | jump forward if the top is false, else pop it | | distance |
+/// | `\|` | jump forward if the top is true, else pop it | | distance |
+/// | `^` | jump back | | distance |
+/// | `c` | call with `a` arguments | count | line |
+/// | `r` | return the top | | |
+/// | `F` | make a function that captures the top `b` values | constant | count |
+/// | `C` | make a class | name | line |
+/// | `I` | make a class that inherits from the top | name | line |
+/// | `M` | add a method to a class | name | line |
+/// | `P` | print | | |
+///
+/// ## Examples
+/// ```beamtalk
+/// {chunk, _} := Compiler compile: (Parser parse: (Scanner scan: "1; nil;"))
+/// chunk code size   // => 24
+/// ```
+sealed typed Value subclass: Compiler
+  /// The instructions so far.
+  field: code :: Binary = <<>>
+  /// The constants so far, last first.
+  field: constants :: List(Constant) = #()
+  /// How many values are on the stack of this function here. The lowest is
+  /// what was called: in a method, `this`.
+  field: height :: Integer = 1
+  /// The variables of this function that are in sight, innermost first.
+  field: variables :: List(Variable) = #()
+  /// Those of the functions around it, innermost first.
+  field: outer :: List(Variable) = #()
+  /// Which of `outer` this function captures, first to last.
+  field: captured :: List(Integer) = #()
+  field: isInitializer :: Boolean = false
+  /// The mistakes found, last first.
+  field: problems :: List(LoxError) = #()
+
+  /// The chunk of a whole program, and the limits it exceeds.
+  class compile: program :: List(Stmt) -> Tuple(Chunk, List(LoxError)) =>
+    compiler := self new statements: program |> return
+    {compiler chunk: "script" arity: 0, compiler problems reversed}
+
+  /// The longest jump, in instructions.
+  class farthest -> Integer => 65535
+
+  chunk: name :: String arity: arity :: Integer -> Chunk =>
+    Chunk
+      name: name
+      arity: arity
+      code: self.code
+      constants: (Tuple withAll: self.constants reversed)
+
+  // === Statements ===
+  statements: statements :: List(Stmt) -> Compiler =>
+    statements inject: self into: [:compiler :statement | compiler statement: statement]
+
+  statement: statement :: Stmt -> Compiler =>
+    statement match: [
+      s :: ExpressionStmt -> self expression: s expression |> op: $. pushing: -1;
+      s :: PrintStmt -> self expression: s expression |> op: $P pushing: -1;
+      s :: DefineLocalStmt -> self define: s;
+      s :: DefineGlobalStmt ->
+        self expression: s value |> op: $d constant: s cell for: s name pushing: -1;
+      s :: BlockStmt -> self block: s;
+      s :: IfStmt -> self if: s;
+      s :: WhileStmt -> self while: s;
+      s :: ReturnStmt -> self returnStatement: s;
+      other -> self error: "The compiler does not know {other class}"
+    ]
+
+  /// A block's variables go when it ends.
+  block: s :: BlockStmt -> Compiler =>
+    inside := self statements: s statements
+    count := inside height - self.height
+    count =:= 0 ifTrue: [^inside]
+    inside op: $D a: 0 b: count pushing: count negated |> withVariables: self.variables
+
+  /// The value of a new variable stays on the stack, and that is the
+  /// variable. A function that captures its own variable needs the cell
+  /// before it is made.
+  define: s :: DefineLocalStmt -> Compiler =>
+    variable := Variable slot: self.height storage: s storage
+    problem := self.height > 255
+      ifTrue: [self problem: "Too many local variables in function." at: s name]
+      ifFalse: [self]
+    inScope := problem withVariables: #(variable | self.variables)
+    s storage =:= #shared ifFalse: [
+      ^((s recursive ifTrue: [inScope] ifFalse: [problem]) expression: s value)
+        withVariables: inScope variables
+    ]
+    s recursive ifFalse: [
+      ^problem expression: s value |> op: $b pushing: 0 |> withVariables: inScope variables
+    ]
+    inScope op: $n pushing: 1
+      |> op: $b pushing: 0
+      |> expression: s value
+      |> op: $S a: 0 b: 1 pushing: 0
+      |> op: $. pushing: -1
+
+  if: s :: IfStmt -> Compiler =>
+    test := self expression: s condition
+    thenPart := test part: test height - 1 |> statement: s thenBranch
+    elsePart := thenPart part: test height - 1
+    otherwise := s elseBranch ifNil: [elsePart] ifNotNil: [:branch | elsePart statement: branch]
+    skipElse := otherwise withCode: thenPart code |> op: $j over: otherwise code at: s keyword
+    skipElse withCode: test code
+      |> op: $? over: skipElse code at: s keyword
+      |> append: skipElse code
+      |> append: otherwise code
+
+  /// The jump back is over the condition, the jump out, the body and itself.
+  while: s :: WhileStmt -> Compiler =>
+    test := self part: self.height |> expression: s condition
+    body := test part: self.height |> statement: s body
+    turn := body size + 2
+    exit := body withCode: test code |> op: $? a: 0 b: turn - 1 pushing: 0 |> append: body code
+    distance := exit size + 1
+    loop := exit op: $^ a: 0 b: distance pushing: 0
+    checked := distance > self class farthest
+      ifTrue: [loop problem: "Loop body too large." at: s end]
+      ifFalse: [loop]
+    checked withCode: <<(self.code)/binary, (loop code)/binary>>
+
+  returnStatement: s :: ReturnStmt -> Compiler =>
+    s value ifNil: [self return] ifNotNil: [:value | self expression: value |> op: $r pushing: -1]
+
+  /// Return without a value: `nil`, or `this` from an initializer. This also
+  /// ends every function.
+  return -> Compiler =>
+    value := self.isInitializer
+      ifTrue: [self op: $l a: 0 b: self.height - 1 pushing: 1]
+      ifFalse: [self op: $n pushing: 1]
+    value op: $r pushing: -1
+
+  // === Expressions ===
+
+  /// The code of an expression leaves one value more on the stack.
+  expression: expression :: Expr -> Compiler =>
+    expression match: [
+      e :: LiteralExpr -> self literal: e;
+      e :: LocalExpr -> self get: e index named: e name;
+      e :: GlobalExpr -> self op: $g constant: e cell for: e name pushing: 1;
+      e :: SetLocalExpr -> self expression: e value |> set: e index named: e name;
+      e :: SetGlobalExpr ->
+        self expression: e value |> op: $G constant: e cell for: e name pushing: 0;
+      e :: BinaryExpr -> self expression: e left |> expression: e right |> operator: e operator;
+      e :: UnaryExpr -> self unary: e;
+      e :: LogicalExpr -> self logical: e;
+      e :: CallExpr -> self call: e;
+      e :: GetExpr ->
+        self expression: e object |> op: $p constant: e name lexeme for: e name pushing: 0;
+      e :: SetExpr ->
+        self expression: e object
+          |> expression: e value
+          |> op: $q constant: e name lexeme for: e name pushing: -1;
+      e :: SuperMethodExpr ->
+        self expression: e receiver
+          |> expression: e superclass
+          |> op: $z constant: e method lexeme for: e method pushing: -1;
+      e :: FunctionExpr -> self function: e base: #();
+      e :: ClassExpr -> self class: e;
+      other -> self error: "The compiler does not know {other class}"
+    ]
+
+  literal: e :: LiteralExpr -> Compiler =>
+    e value match: [
+      nil -> self op: $n pushing: 1;
+      _ :: True -> self op: $t pushing: 1;
+      _ :: False -> self op: $f pushing: 1;
+      value -> self op: $k constant: value for: e token pushing: 1
+    ]
+
+  unary: e :: UnaryExpr -> Compiler =>
+    op := e operator type =:= #bang ifTrue: [$!] ifFalse: [$~]
+    self expression: e right |> op: op a: 0 b: e operator line pushing: 0
+
+  operator: operator :: Token -> Compiler =>
+    line := operator line
+    operator type match: [
+      #plus -> self op: $+ a: 0 b: line pushing: -1;
+      #minus -> self op: $- a: 0 b: line pushing: -1;
+      #star -> self op: $* a: 0 b: line pushing: -1;
+      #slash -> self op: $/ a: 0 b: line pushing: -1;
+      #less -> self op: $< a: 0 b: line pushing: -1;
+      #greater -> self op: $> a: 0 b: line pushing: -1;
+      #lessEqual -> self op: $[ a: 0 b: line pushing: -1;
+      #greaterEqual -> self op: $] a: 0 b: line pushing: -1;
+      #equalEqual -> self op: $= a: 0 b: line pushing: -1;
+      #bangEqual -> self op: $= a: 0 b: line pushing: -1 |> op: $! pushing: 0;
+      other -> self error: "{other} is not an operator"
+    ]
+
+  /// The right side is skipped if the left one decides.
+  logical: e :: LogicalExpr -> Compiler =>
+    op := e operator type =:= #and ifTrue: [$&] ifFalse: [$|]
+    left := self expression: e left
+    right := left part: self.height |> expression: e right
+    right withCode: left code |> op: op over: right code at: e operator |> append: right code
+
+  call: e :: CallExpr -> Compiler =>
+    callee := e callee match: [
+      property :: GetExpr ->
+        self expression: property object
+          |> op: $m constant: property name lexeme for: property name pushing: 0;
+      other -> self expression: other
+    ]
+    count := e arguments size
+    e arguments inject: callee into: [:compiler :argument | compiler expression: argument]
+      |> op: $c a: count b: e paren line pushing: count negated
+
+  // === Functions and classes ===
+
+  /// The function `e` is compiled by a compiler of its own. What it captures
+  /// is then pushed here, for `F` to take. `base` is the variable a method
+  /// has for `this`.
+  function: e :: FunctionExpr base: base :: List(Variable) -> Compiler =>
+    start := Compiler new withOuter: self.variables ++ self.outer
+      |> withVariables: base
+      |> withIsInitializer: e kind =:= #initializer
+      |> withProblems: self.problems
+    entered := e parameters inject: start into: [:c :storage | c parameter: storage]
+    inside := entered boxParameters |> statements: e body |> return
+    chunk := inside chunk: e name lexeme arity: e arity
+    count := inside captured size
+    pushed := inside captured
+      inject: (self withProblems: inside problems)
+      into: [:compiler :index | compiler capture: index named: e name]
+    pushed constant: chunk for: e name
+      |> op: $F a: pushed constants size b: count pushing: 1 - count
+
+  /// A parameter is on the stack when the function starts.
+  parameter: storage :: Storage -> Compiler =>
+    variable := Variable slot: self.height storage: storage
+    self withHeight: self.height + 1 |> withVariables: #(variable | self.variables)
+
+  /// Put the parameters in cells that need it. All are on the stack by now.
+  boxParameters -> Compiler =>
+    self.variables reject: [:variable | variable storage =/= #shared]
+      |> inject: self
+         into: [:compiler :variable |
+           compiler op: $B a: 0 b: self.height - 1 - variable slot pushing: 0
+         ]
+
+  /// The superclass stays on the stack, under the class, while the methods
+  /// are made: it is their variable `super`.
+  class: e :: ClassExpr -> Compiler =>
+    e parent
+      ifNil: [^self op: $C constant: e name lexeme for: e name pushing: 1 |> methods: e methods]
+    {expression, parent} := e parent
+    inherited := Variable slot: self.height storage: #fixed
+    self expression: expression
+      |> op: $I constant: e name lexeme for: parent pushing: 1
+      |> withVariables: #(inherited | self.variables)
+      |> methods: e methods
+      |> op: $x pushing: -1
+      |> withVariables: self.variables
+
+  methods: methods :: List(FunctionExpr) -> Compiler =>
+    this := Variable slot: 0 storage: #fixed
+    methods
+      inject: self
+      into: [:compiler :m |
+        compiler function: m base: #(this) |> op: $M constant: m name lexeme for: m name pushing: -1
+      ]
+
+  // === Variables ===
+
+  /// Push the value of the variable at `index` of those in sight.
+  get: index :: Integer named: name :: Token -> Compiler =>
+    own := self.variables size
+    index < own ifTrue: [
+      variable := self.variables at: index + 1
+      op := variable storage =:= #shared ifTrue: [$L] ifFalse: [$l]
+      ^self op: op a: 0 b: self.height - 1 - variable slot pushing: 1
+    ]
+    op := (self.outer at: index - own + 1) storage =:= #shared ifTrue: [$U] ifFalse: [$u]
+    self capturing: index - own named: name |> op: op captured: index - own pushing: 1
+
+  /// Give the variable at `index` the value on the top of the stack.
+  set: index :: Integer named: name :: Token -> Compiler =>
+    own := self.variables size
+    index < own
+      ifFalse: [^self capturing: index - own named: name |> op: $W captured: index - own pushing: 0]
+    variable := self.variables at: index + 1
+    op := variable storage =:= #shared ifTrue: [$S] ifFalse: [$s]
+    self op: op a: 0 b: self.height - 1 - variable slot pushing: 0
+
+  /// Push the variable at `index` for a function to keep: if it is in a
+  /// cell, the cell.
+  capture: index :: Integer named: name :: Token -> Compiler =>
+    own := self.variables size
+    index < own
+      ifFalse: [^self capturing: index - own named: name |> op: $u captured: index - own pushing: 1]
+    self op: $l a: 0 b: self.height - 1 - (self.variables at: index + 1) slot pushing: 1
+
+  /// Make sure that this function captures the variable at `index` of those
+  /// around it.
+  capturing: index :: Integer named: name :: Token -> Compiler =>
+    (self.captured includes: index) ifTrue: [^self]
+    added := self withCaptured: (self.captured add: index)
+    self.captured size > 255
+      ifTrue: [added problem: "Too many closure variables in function." at: name]
+      ifFalse: [added]
+
+  // === Instructions ===
+  op: op :: Integer pushing: count :: Integer -> Compiler =>
+    self op: op a: 0 b: 0 pushing: count
+
+  /// Add an instruction. The stack is `count` values higher after it, or
+  /// lower if `count` is negative. A line that does not fit in `b` becomes
+  /// the last that does.
+  op: op :: Integer a: a :: Integer b: b :: Integer pushing: count :: Integer -> Compiler =>
+    self withCode: <<(self.code)/binary, op, a, (b min: 65535):16>>
+      |> withHeight: self.height + count
+
+  /// Add an instruction about a new constant, which `token` is in the source.
+  op: op :: Integer
+      constant: value :: Constant
+      for: token :: Token
+      pushing: count :: Integer -> Compiler =>
+    self constant: value for: token |> op: op a: self.constants size b: token line pushing: count
+
+  op: op :: Integer captured: index :: Integer pushing: count :: Integer -> Compiler =>
+    self op: op a: 0 b: (self.captured indexOf: index) - 1 pushing: count
+
+  /// Add a jump over `part`, which is to follow.
+  op: op :: Integer over: part :: Binary at: token :: Token -> Compiler =>
+    distance := part size div: 4
+    jump := self op: op a: 0 b: distance pushing: 0
+    distance > self class farthest
+      ifTrue: [jump problem: "Too much code to jump over." at: token]
+      ifFalse: [jump]
+
+  /// Constants are not reused, as in the book, whose tests look at that.
+  constant: value :: Constant for: token :: Token -> Compiler =>
+    added := self withConstants: #(value | self.constants)
+    self.constants size > 255
+      ifTrue: [added problem: "Too many constants in one chunk." at: token]
+      ifFalse: [added]
+
+  append: code :: Binary -> Compiler =>
+    self withCode: <<(self.code)/binary, code/binary>>
+
+  /// A compiler for a part of this function that starts with `height` values
+  /// on the stack.
+  part: height :: Integer -> Compiler =>
+    self withCode: <<>> |> withHeight: height
+
+  /// How many instructions there are.
+  size -> Integer => self.code size div: 4
+
+  problem: message :: String at: token :: Token -> Compiler =>
+    self withProblems: #((LoxError at: token message: message) | self.problems)

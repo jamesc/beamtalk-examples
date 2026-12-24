@@ -3,7 +3,7 @@
 
 /// ClassExpr — a class, resolved: evaluating it makes a `LoxClass`.
 sealed typed Value subclass: ClassExpr
-  field: name :: String
+  field: name :: Token
   /// The superclass and the token that names it, whose line a runtime error
   /// reports.
   field: parent :: Tuple(Expr, Token) | Nil

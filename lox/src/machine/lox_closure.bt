@@ -1,0 +1,18 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// LoxClosure — a function or method of a program the virtual machine runs:
+/// its chunk, and the variables it captured from the functions around it.
+sealed typed Value subclass: LoxClosure
+  field: chunk :: Chunk
+  /// The values of the variables, or their cells.
+  field: captured :: Tuple
+  /// Tells apart two functions made by running one declaration twice.
+  field: identity :: Reference
+
+  class of: chunk :: Chunk capturing: values :: Stack -> LoxClosure =>
+    LoxClosure chunk: chunk captured: (Tuple withAll: values) identity: Reference new
+
+  name -> String => self.chunk name
+
+  arity -> Integer => self.chunk arity

@@ -4,3 +4,5 @@
 /// BlockStmt — `{ statements }`.
 sealed typed Value subclass: BlockStmt
   field: statements :: List(Stmt)
+  /// The last token of the block, for a mistake to name.
+  field: end :: Token

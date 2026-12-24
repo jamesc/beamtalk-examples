@@ -12,22 +12,45 @@
 typed Object subclass: Lox
 
   /// Run `source` in a session of its own, and answer what came of it.
-  class run: source :: String -> LoxOutcome =>
-    session := LoxSession spawn
+  class run: source :: String -> LoxOutcome => self run: source on: #machine
+
+  /// The same, on the interpreter named: `#machine` or `#walker`.
+  class run: source :: String on: engine :: EngineName -> LoxOutcome =>
+    session := LoxSession with: engine
     [(session withTimeout: #infinity) run: source] ensure: [session stop]
 
   /// What the `run` script calls: run the file `args` names, or the prompt.
+  /// With `--walker` first, the tree-walker does it.
   class main: args :: List(String) -> Nil =>
-    args match: [
-      #() -> self prompt: LoxSession onConsole;
-      #(path) -> self runFile: path;
-      _ -> self exit: 64 reporting: #("Usage: run [file]")
+    (self parse: args) match: [
+      nil -> self exit: 64 reporting: #("Usage: run [--walker] [file]");
+      {engine, file} ->
+        file
+          ifNil: [self prompt: (LoxSession onConsole: engine)]
+          ifNotNil: [:path | self runFile: path on: engine]
     ]
 
-  class runFile: path :: String -> Nil =>
+  /// The interpreter and the file, if any, that the command line asks for;
+  /// `nil` if it is not understood.
+  class parse: args :: List(String) -> Tuple(EngineName, String | Nil) | Nil =>
+    args match: [
+      #("--walker" | rest) -> self parseFile: rest on: #walker;
+      _ -> self parseFile: args on: #machine
+    ]
+
+  /// The same for what comes after `--walker`: no file or one, no more options.
+  class internal parseFile: args :: List(String)
+      on: engine :: EngineName -> Tuple(EngineName, String | Nil) | Nil =>
+    args match: [
+      #() -> {engine, nil};
+      #(path) -> (path startsWith: "--") ifTrue: [nil] ifFalse: [{engine, path}];
+      _ -> nil
+    ]
+
+  class runFile: path :: String on: engine :: EngineName -> Nil =>
     (File readAll: path)
       ifOk: [:source |
-        outcome := (LoxSession onConsole withTimeout: #infinity) run: source
+        outcome := ((LoxSession onConsole: engine) withTimeout: #infinity) run: source
         self exit: outcome exitCode reporting: outcome errors
       ]
       ifError: [:e | self exit: 74 reporting: #(e message)]

@@ -1,0 +1,343 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+/// VirtualMachine — runs the bytecode a `Compiler` makes (chapters 15 and 18
+/// to 28, the book's "clox").
+///
+/// `run:stack:in:` takes the code from the next instruction on, and the
+/// stack as a list with its top first. It reads one instruction, and sends
+/// itself with the code after it and the new stack. That is a tail call, so
+/// it is the machine's loop. An immutable stack costs little: pushing makes
+/// one list cell, and what is under a call's part of the stack is simply the
+/// list from before.
+///
+/// A Lox call is a call of `run:stack:in:` that is not in tail position, so
+/// the BEAM's own stack keeps the frames.
+///
+/// ## Examples
+/// ```beamtalk
+/// {chunk, _} := Compiler compile: (Parser parse: (Scanner scan: "return 6 * 7;"))
+/// (VirtualMachine printing: [:_line | nil]) execute: chunk   // => 42.0
+/// ```
+sealed typed Value subclass: VirtualMachine
+  /// Takes each line the program prints.
+  field: print :: Block(String, Object)
+
+  class printing: print :: Block(String, Object) -> VirtualMachine =>
+    VirtualMachine print: print
+
+  /// Compile and run a whole program. Answers the limits of the bytecode it
+  /// exceeds; then it does not run. A mistake while it runs raises a
+  /// `LoxRuntimeError`.
+  run: program :: List(Stmt) -> List(LoxError) =>
+    {chunk, problems} := Compiler compile: program
+    problems isEmpty ifTrue: [self execute: chunk]
+    problems
+
+  execute: chunk :: Chunk -> LoxValue =>
+    self run: chunk code stack: #(nil) in: (Frame script: chunk)
+
+  // === The loop ===
+
+  /// Run `code` to the end of the function it is in, whose frame is `frame`,
+  /// and answer what the function returns. The instructions that decide where
+  /// to go on are here, and the others in `perform:a:b:on:in:`.
+  run: code :: Binary stack: stack :: Stack in: frame :: Frame -> LoxValue =>
+    code match: [
+      <<op, a, b:16, rest/binary>> -> op match: [
+        $j -> self run: (self skip: b in: rest) stack: stack in: frame;
+        $? ->
+          (self isTrue: stack)
+            ifTrue: [self run: rest stack: stack rest in: frame]
+            ifFalse: [self run: (self skip: b in: rest) stack: stack rest in: frame];
+        $& ->
+          (self isTrue: stack)
+            ifTrue: [self run: rest stack: stack rest in: frame]
+            ifFalse: [self run: (self skip: b in: rest) stack: stack in: frame];
+        $| ->
+          (self isTrue: stack)
+            ifTrue: [self run: (self skip: b in: rest) stack: stack in: frame]
+            ifFalse: [self run: rest stack: stack rest in: frame];
+        $^ -> self run: (self back: b from: rest in: frame) stack: stack in: frame;
+        $r -> self value: stack first;
+        _ -> self run: rest stack: (self perform: op a: a b: b on: stack in: frame) in: frame
+      ];
+      _ -> self error: "The code ends without a return"
+    ]
+
+  /// The code after the next `count` instructions.
+  skip: count :: Integer in: code :: Binary -> Binary =>
+    size := count * 4
+    code match: [
+      <<_:size/binary, rest/binary>> -> rest;
+      _ -> self error: "A jump leaves the code"
+    ]
+
+  /// The code from `count` instructions before `rest`.
+  back: count :: Integer from: rest :: Binary in: frame :: Frame -> Binary =>
+    whole := frame chunk code
+    here := (whole size - rest size) div: 4
+    self skip: here - count in: whole
+
+  /// The stack after an instruction that goes on with the next.
+  perform: op :: Integer
+      a: a :: Integer
+      b: b :: Integer
+      on: stack :: Stack
+      in: frame :: Frame -> Stack =>
+    op match: [
+      $k -> #((frame constant: a) | stack);
+      $n -> #(nil | stack);
+      $t -> #(true | stack);
+      $f -> #(false | stack);
+      $. -> stack rest;
+      $D -> self drop: b from: stack;
+      $x -> #(stack first | stack rest rest);
+      $l -> #((self at: b in: stack) | stack);
+      $s -> self put: stack first at: b in: stack;
+      $L -> #((self cellAt: b in: stack) get | stack);
+      $S -> self store: stack in: (self cellAt: b in: stack);
+      $u -> #((frame capturedAt: b) | stack);
+      $U -> #((frame cellAt: b) get | stack);
+      $W -> self store: stack in: (frame cellAt: b);
+      $b -> self box: 0 in: stack;
+      $B -> self box: b in: stack;
+      $g -> #((self global: (frame cell: a) line: b) | stack);
+      $G -> self setGlobal: (frame cell: a) to: stack line: b;
+      $d -> self define: (frame cell: a) as: stack;
+      $+ -> self add: stack line: b;
+      $- -> self subtract: stack line: b;
+      $* -> self multiply: stack line: b;
+      $/ -> self divide: stack line: b;
+      $< -> self less: stack line: b;
+      $> -> self greater: stack line: b;
+      $[ -> self atMost: stack line: b;
+      $] -> self atLeast: stack line: b;
+      $= -> self equal: stack;
+      $! -> #((self isTrue: stack) not | stack rest);
+      $~ -> #((Operators negate: (self value: stack first) line: b) | stack rest);
+      $c -> self call: a on: stack line: b in: frame;
+      $p -> self get: (frame name: a) line: b on: stack;
+      $q -> self set: (frame name: a) line: b on: stack;
+      $m -> self method: (frame name: a) line: b on: stack;
+      $z -> self superMethod: (frame name: a) line: b on: stack;
+      $F -> self function: (frame chunkAt: a) capturing: b on: stack;
+      $C -> #((LoxClass name: (frame name: a) methods: #{} identity: Reference new) | stack);
+      $I -> self inherit: (frame name: a) line: b on: stack;
+      $M -> self addMethod: (frame name: a) on: stack;
+      $P -> self print: stack;
+      _ -> self error: "Unknown instruction {op}"
+    ]
+
+  // === The stack ===
+
+  /// A value from the stack that is known not to be a cell.
+  value: item :: LoxValue | LoxCell(LoxValue) -> LoxValue =>
+    value :: LoxValue := item
+    value
+
+  isTrue: stack :: Stack -> Boolean =>
+    Operators isTrue: (self value: stack first)
+
+  at: index :: Integer in: stack :: Stack -> LoxValue | LoxCell(LoxValue) =>
+    index =:= 0 ifTrue: [stack first] ifFalse: [self at: index - 1 in: stack rest]
+
+  cellAt: index :: Integer in: stack :: Stack -> LoxCell(LoxValue) =>
+    cell :: LoxCell(LoxValue) := self at: index in: stack
+    cell
+
+  put: item :: LoxValue | LoxCell(LoxValue) at: index :: Integer in: stack :: Stack -> Stack =>
+    index =:= 0
+      ifTrue: [#(item | stack rest)]
+      ifFalse: [#(stack first | (self put: item at: index - 1 in: stack rest))]
+
+  drop: count :: Integer from: stack :: Stack -> Stack =>
+    count =:= 0 ifTrue: [stack] ifFalse: [self drop: count - 1 from: stack rest]
+
+  // === Variables ===
+
+  /// Put the variable at `index` in a new cell.
+  box: index :: Integer in: stack :: Stack -> Stack =>
+    self put: (LoxCell holding: (self value: (self at: index in: stack))) at: index in: stack
+
+  /// Give the variable in `cell` the value on the top, which stays there.
+  store: stack :: Stack in: cell :: LoxCell(LoxValue) -> Stack =>
+    cell put: (self value: stack first)
+    stack
+
+  define: cell :: LoxCell(LoxValue) as: stack :: Stack -> Stack =>
+    cell put: (self value: stack first)
+    stack rest
+
+  global: cell :: LoxCell(LoxValue) line: line :: Integer -> LoxValue =>
+    cell getOr: [LoxRuntimeError line: line message: "Undefined variable '{cell globalName}'."]
+
+  setGlobal: cell :: LoxCell(LoxValue) to: stack :: Stack line: line :: Integer -> Stack =>
+    self global: cell line: line
+    self store: stack in: cell
+
+  // === Operators ===
+  add: stack :: Stack line: line :: Integer -> Stack =>
+    #(right, left | below) := stack
+    #((Operators add: (self value: left) to: (self value: right) line: line) | below)
+
+  subtract: stack :: Stack line: line :: Integer -> Stack =>
+    #(right, left | below) := stack
+    #((Operators subtract: (self value: right) from: (self value: left) line: line) | below)
+
+  multiply: stack :: Stack line: line :: Integer -> Stack =>
+    #(right, left | below) := stack
+    #((Operators multiply: (self value: left) by: (self value: right) line: line) | below)
+
+  divide: stack :: Stack line: line :: Integer -> Stack =>
+    #(right, left | below) := stack
+    #((Operators divide: (self value: left) by: (self value: right) line: line) | below)
+
+  less: stack :: Stack line: line :: Integer -> Stack =>
+    #(right, left | below) := stack
+    #((Operators is: (self value: left) lessThan: (self value: right) line: line) | below)
+
+  greater: stack :: Stack line: line :: Integer -> Stack =>
+    #(right, left | below) := stack
+    #((Operators is: (self value: right) lessThan: (self value: left) line: line) | below)
+
+  atMost: stack :: Stack line: line :: Integer -> Stack =>
+    #(right, left | below) := stack
+    #((Operators is: (self value: left) atMost: (self value: right) line: line) | below)
+
+  atLeast: stack :: Stack line: line :: Integer -> Stack =>
+    #(right, left | below) := stack
+    #((Operators is: (self value: right) atMost: (self value: left) line: line) | below)
+
+  equal: stack :: Stack -> Stack =>
+    #(right, left | below) := stack
+    #((Operators is: (self value: left) equalTo: (self value: right)) | below)
+
+  print: stack :: Stack -> Stack =>
+    self.print value: (Operators display: (self value: stack first))
+    stack rest
+
+  // === Calls ===
+
+  /// The stack has the `count` arguments, the last on top, and under them
+  /// what is called. The result takes the place of all of these.
+  call: count :: Integer on: stack :: Stack line: line :: Integer in: frame :: Frame -> Stack =>
+    (self at: count in: stack) match: [
+      f :: LoxClosure -> self enter: f with: count on: stack line: line in: frame;
+      m :: LoxBoundMethod ->
+        self
+          enter: (self closure: m method)
+          with: count
+          on: (self put: m receiver at: count in: stack)
+          line: line
+          in: frame;
+      c :: LoxClass -> self instantiate: c with: count on: stack line: line in: frame;
+      n :: LoxNative -> self native: n with: count on: stack line: line;
+      _ -> LoxRuntimeError line: line message: "Can only call functions and classes."
+    ]
+
+  enter: f :: LoxClosure
+      with: count :: Integer
+      on: stack :: Stack
+      line: line :: Integer
+      in: frame :: Frame -> Stack =>
+    self check: count against: f arity line: line
+    frame depth =:= LoxRuntimeError deepestCall
+      ifTrue: [LoxRuntimeError line: line message: "Stack overflow."]
+    result := self run: f chunk code stack: stack in: (frame calling: f)
+    #(result | (self drop: count + 1 from: stack))
+
+  /// An instance takes the place of its class, and is `this` to `init`.
+  instantiate: c :: LoxClass
+      with: count :: Integer
+      on: stack :: Stack
+      line: line :: Integer
+      in: frame :: Frame -> Stack =>
+    prepared := self put: (LoxInstance of: c) at: count in: stack
+    (c methodAt: "init")
+      ifNil: [
+        self check: count against: 0 line: line
+        prepared
+      ]
+      ifNotNil: [:init |
+        self enter: (self closure: init) with: count on: prepared line: line in: frame
+      ]
+
+  native: n :: LoxNative with: count :: Integer on: stack :: Stack line: line :: Integer -> Stack =>
+    self check: count against: n arity line: line
+    arguments := (stack take: count) reversed collect: [:item | self value: item]
+    #((n block value: arguments) | (self drop: count + 1 from: stack))
+
+  check: count :: Integer against: arity :: Integer line: line :: Integer -> Boolean =>
+    count =:= arity
+      ifFalse: [LoxRuntimeError line: line message: "Expected {arity} arguments but got {count}."]
+    true
+
+  /// A method of a class this machine made, which has no other kind.
+  closure: method :: LoxCode -> LoxClosure =>
+    closure :: LoxClosure := method
+    closure
+
+  // === Functions, classes and instances ===
+
+  /// The top `count` values are the variables the function captures, the
+  /// last on top.
+  function: chunk :: Chunk capturing: count :: Integer on: stack :: Stack -> Stack =>
+    captured := (stack take: count) reversed
+    #((LoxClosure of: chunk capturing: captured) | (self drop: count from: stack))
+
+  inherit: name :: String line: line :: Integer on: stack :: Stack -> Stack =>
+    stack first match: [
+      parent :: LoxClass ->
+        #((LoxClass name: name methods: parent methods identity: Reference new) | stack);
+      _ -> LoxRuntimeError line: line message: "Superclass must be a class."
+    ]
+
+  /// The method is on the top, and its class under it.
+  addMethod: name :: String on: stack :: Stack -> Stack =>
+    #(method, target | below) := stack
+    c :: LoxClass := target
+    f :: LoxClosure := method
+    #((c withMethods: (c methods at: name put: f)) | below)
+
+  get: name :: String line: line :: Integer on: stack :: Stack -> Stack =>
+    receiver := self instance: stack first line: line
+    value := receiver contents
+      at: name
+      ifAbsent: [LoxBoundMethod of: (self find: name in: receiver loxClass line: line) on: receiver]
+    #(value | stack rest)
+
+  /// Like `get:line:on:`, for a value that is called next. Nothing else will
+  /// see it, so a method does not need an identity.
+  method: name :: String line: line :: Integer on: stack :: Stack -> Stack =>
+    receiver := self instance: stack first line: line
+    value := receiver contents
+      at: name
+      ifAbsent: [
+        method := self find: name in: receiver loxClass line: line
+        LoxBoundMethod receiver: receiver method: method identity: nil
+      ]
+    #(value | stack rest)
+
+  set: name :: String line: line :: Integer on: stack :: Stack -> Stack =>
+    #(value, target | below) := stack
+    target match: [
+      instance :: LoxInstance -> #((instance at: name put: (self value: value)) | below);
+      _ -> LoxRuntimeError line: line message: "Only instances have fields."
+    ]
+
+  /// The superclass is on the top, and `this` under it.
+  superMethod: name :: String line: line :: Integer on: stack :: Stack -> Stack =>
+    #(parent, target | below) := stack
+    c :: LoxClass := parent
+    receiver :: LoxInstance := target
+    #((LoxBoundMethod of: (self find: name in: c line: line) on: receiver) | below)
+
+  instance: item :: LoxValue | LoxCell(LoxValue) line: line :: Integer -> LoxInstance =>
+    item match: [
+      instance :: LoxInstance -> instance;
+      _ -> LoxRuntimeError line: line message: "Only instances have properties."
+    ]
+
+  find: name :: String in: c :: LoxClass line: line :: Integer -> LoxCode =>
+    (c methodAt: name) ifNil: [LoxRuntimeError line: line message: "Undefined property '{name}'."]
