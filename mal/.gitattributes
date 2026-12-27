@@ -1,0 +1,3 @@
+# A test reads this file with `slurp` and compares every byte, so git must not
+# give it Windows line breaks.
+upstream/tests/test.txt -text

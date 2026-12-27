@@ -88,6 +88,13 @@ TestCase subclass: MalStepTest
     self assert: failures size equals: 10
     self assert: (failures first startsWith: "line 2: (+ 1 2) got: (+ 1 2)") equals: true
 
+  // A test file with Windows line breaks has the same tests.
+  testWindowsLineBreaks =>
+    source := ";; One\n(prn 1)\n;/1\n;=>nil\n\n(+ 1 2)\n;=>3\n"
+    self
+      assert: (self casesIn: (source replaceAll: "\n" with: "\r\n"))
+      equals: (self casesIn: source)
+
   // === The runner ===
   check: step :: String on: session :: Step0Repl class =>
     self assert: (self failuresOf: step on: session arguments: #()) equals: #()
@@ -137,8 +144,9 @@ TestCase subclass: MalStepTest
 
   // The tests in a test file, each a tuple of its line number, its form,
   // the pattern for its output (from `;/` lines) and its value (`;=>`).
+  // Git may have checked the file out with Windows line breaks.
   casesIn: source :: String -> List(Tuple) =>
-    self cases: (source splitRegex: "\n") from: 1
+    self cases: (source splitRegex: "\r?\n") from: 1
 
   cases: lines :: List(String) from: number :: Integer -> List(Tuple) =>
     lines match: [
