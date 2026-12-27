@@ -1,0 +1,30 @@
+// Copyright 2026 James Casey
+// SPDX-License-Identifier: Apache-2.0
+
+// ScannerTest — source text the book's tests do not have: Windows line
+// breaks, and characters of more than one byte outside a comment.
+typed TestCase subclass: ScannerTest
+
+  // Each token with its line.
+  scan: source :: String -> List(String) =>
+    {tokens, problems} := Scanner check: source
+    self assert: problems equals: #()
+    tokens collect: [:t | "{t line}: {t describe}"]
+
+  // A file with `\r\n` line breaks has the tokens it has with `\n`.
+  testWindowsLineBreaks -> Nil =>
+    source := "var a = 1; // One.\n\n\{ print a; }\n// Two.\nprint nil;"
+    windows := source replaceAll: "\n" with: "\r\n"
+    self assert: (self scan: windows) equals: (self scan: source)
+    self assert: (Lox run: windows) output equals: #("1", "nil")
+
+  // A string keeps its line breaks as they are, and they count as lines.
+  testWindowsLineBreakInAString -> Nil =>
+    outcome := Lox run: "print ""a\r\nb"";\r\nprint c;"
+    self assert: outcome output equals: #("a\r\nb")
+    self assert: outcome errors equals: #("Undefined variable 'c'.", "[line 3]")
+
+  // Offsets into the source are in bytes, not characters.
+  testCharactersOfMoreThanOneByte -> Nil =>
+    source := "print ""é☃""; // é☃\nprint ""ü"" + ""ö"";"
+    self assert: (Lox run: source) output equals: #("é☃", "üö")
